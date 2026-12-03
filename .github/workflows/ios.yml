@@ -91,7 +91,7 @@ jobs:
       - name: Build (Release, device, no code signing)
         run: |
           build() {
-            dotnet build "$PROJECT" -c Release -f $TFM \
+            dotnet build "$PROJECT" -c Release -f $TFM -nodeReuse:false \
               -p:TargetFrameworks=$TFM -p:RuntimeIdentifier=ios-arm64 \
               -p:EnableCodeSigning=false -p:BuildIpa=false $EXTRA_BUILD_ARGS 2>&1 | tee build.log
             return ${PIPESTATUS[0]}
@@ -102,8 +102,13 @@ jobs:
           XCODE=$(ls -d /Applications/Xcode_${NEED}.app /Applications/Xcode_${NEED}.*.app 2>/dev/null | sort -V | tail -1)
           if [ -z "$XCODE" ]; then echo "Runner has no Xcode $NEED"; exit 1; fi
           echo "Retrying with $XCODE (pack requires Xcode $NEED)"
+          # Build servers / MSBuild nodes cache the Xcode path from the first attempt.
+          dotnet build-server shutdown || true
+          pkill -f MSBuild.dll || true
           sudo xcode-select -s "$XCODE/Contents/Developer"
+          export DEVELOPER_DIR="$XCODE/Contents/Developer"
           xcodebuild -version
+          ls "$DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/SDKs/" || true
           EXTRA_BUILD_ARGS=""
           rm -rf RosterRecord/obj/Release RosterRecord/bin/Release
           build
