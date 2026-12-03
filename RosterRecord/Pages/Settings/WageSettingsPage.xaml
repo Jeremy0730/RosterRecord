@@ -52,7 +52,7 @@
                 </VerticalStackLayout>
                 <VerticalStackLayout Grid.Column="1" Spacing="4">
                     <Label Text="{Binding Loc.UnpaidBreakHours}" FontSize="12" />
-                    <Entry Text="{Binding NewBreakAfterHoursText}" Keyboard="Numeric" />
+                    <Entry Text="{Binding NewBreakAfterHoursText}" Keyboard="Text" />
                 </VerticalStackLayout>
                 <VerticalStackLayout Grid.Column="2" Spacing="4">
                     <Label Text="{Binding Loc.UnpaidBreakMinutes}" FontSize="12" />

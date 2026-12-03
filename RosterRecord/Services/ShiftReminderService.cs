@@ -1,13 +1,14 @@
 using Plugin.LocalNotification;
 using Plugin.LocalNotification.Core.Models;
 using Plugin.LocalNotification.Core.Models.AndroidOption;
-using Plugin.LocalNotification.EventArgs;
 using RosterRecord.Data;
 using RosterRecord.Models;
 
 namespace RosterRecord.Services;
 
-public sealed record ReminderScheduleResult(int ScheduledCount, DateTimeOffset? NextNotifyAt);
+public sealed record ReminderScheduleResult(
+    int ScheduledCount,
+    DateTimeOffset? NextNotifyAt);
 
 public class ShiftReminderService
 {
@@ -18,98 +19,43 @@ public class ShiftReminderService
     private readonly EmployeeRepository _employeeRepository;
     private readonly AppFormatService _formatService;
     private readonly LocalizationService _loc;
-    private readonly TelegramNotificationService _telegramService;
-    private bool _notificationHooked;
-    private readonly HashSet<int> _pushedNotificationIds = [];
-    private readonly object _pushLock = new();
+    private readonly SemaphoreSlim _rescheduleLock = new(1, 1);
 
     public ShiftReminderService(
         SettingsRepository settingsRepository,
         ShiftRepository shiftRepository,
         EmployeeRepository employeeRepository,
         AppFormatService formatService,
-        LocalizationService loc,
-        TelegramNotificationService telegramService)
+        LocalizationService loc)
     {
         _settingsRepository = settingsRepository;
         _shiftRepository = shiftRepository;
         _employeeRepository = employeeRepository;
         _formatService = formatService;
         _loc = loc;
-        _telegramService = telegramService;
-        HookNotificationReceived();
-    }
-
-    private void HookNotificationReceived()
-    {
-        if (_notificationHooked)
-            return;
-
-        _notificationHooked = true;
-        // Awaited by the plugin before the notification popup; keeps the process alive long enough
-        // for the HTTP call when a scheduled alarm starts a dead process.
-        LocalNotificationCenter.Current.NotificationReceiving = OnNotificationReceiving;
-        LocalNotificationCenter.Current.NotificationReceived += OnNotificationReceived;
-    }
-
-    private Task<NotificationEventReceivingArgs> OnNotificationReceiving(NotificationRequest request)
-    {
-        // Do not await Telegram here: the plugin holds the notification popup until this returns.
-        return Task.FromResult(new NotificationEventReceivingArgs
-        {
-            Request = request,
-            Handled = false
-        });
-    }
-
-    private async void OnNotificationReceived(NotificationEventArgs e)
-    {
-        await PushTelegramAsync(
-            e.Request.NotificationId,
-            e.Request.Title,
-            e.Request.Description);
-    }
-
-    private async Task PushTelegramAsync(int notificationId, string? title, string? description)
-    {
-        using var keepAlive = BackgroundKeepAlive.Acquire();
-        try
-        {
-            if (!TryMarkPushed(notificationId))
-                return;
-
-            var settings = await _settingsRepository.GetAsync();
-            await _telegramService.SendReminderAsync(
-                title ?? string.Empty,
-                description ?? string.Empty,
-                settings.TelegramReminderEnabled,
-                settings.TelegramBots);
-        }
-        catch (Exception ex)
-        {
-            UnmarkPushed(notificationId);
-            System.Diagnostics.Debug.WriteLine($"Telegram reminder push failed: {ex}");
-        }
-    }
-
-    private bool TryMarkPushed(int notificationId)
-    {
-        lock (_pushLock)
-        {
-            if (!_pushedNotificationIds.Add(notificationId))
-                return false;
-
-            return true;
-        }
-    }
-
-    private void UnmarkPushed(int notificationId)
-    {
-        lock (_pushLock)
-            _pushedNotificationIds.Remove(notificationId);
     }
 
     public async Task<ReminderScheduleResult> RescheduleAllAsync()
+    {
+        if (!await _rescheduleLock.WaitAsync(0))
+            return new ReminderScheduleResult(0, null);
+
+        try
+        {
+            return await RescheduleAllCoreAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"RescheduleAll failed: {ex}");
+            return new ReminderScheduleResult(0, null);
+        }
+        finally
+        {
+            _rescheduleLock.Release();
+        }
+    }
+
+    private async Task<ReminderScheduleResult> RescheduleAllCoreAsync()
     {
         var settings = await _settingsRepository.GetAsync();
         _formatService.Apply(settings);
@@ -118,7 +64,15 @@ public class ShiftReminderService
         if (string.IsNullOrWhiteSpace(settings.CurrentEmployeeName) ||
             !settings.ReminderEnabled)
         {
-            LocalNotificationCenter.Current.CancelAll();
+            try
+            {
+                LocalNotificationCenter.Current.CancelAll();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"CancelAll notifications failed: {ex}");
+            }
+
             return new ReminderScheduleResult(0, null);
         }
 
@@ -126,7 +80,14 @@ public class ShiftReminderService
         if (!permitted)
             return new ReminderScheduleResult(0, null);
 
-        LocalNotificationCenter.Current.CancelAll();
+        try
+        {
+            LocalNotificationCenter.Current.CancelAll();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"CancelAll notifications failed: {ex}");
+        }
 
         var rules = settings.ReminderRules is { Count: > 0 }
             ? settings.ReminderRules
@@ -143,11 +104,11 @@ public class ShiftReminderService
         if (employee is null)
             return new ReminderScheduleResult(0, null);
 
-        // AlarmClock is the most reliable Android path and does not need SCHEDULE_EXACT_ALARM.
         const AndroidScheduleMode scheduleMode = AndroidScheduleMode.AlarmClock;
         var scheduledCount = 0;
         DateTimeOffset? nextAt = null;
         var shifts = await _shiftRepository.GetUpcomingAsync(employee.Id, DateTime.Today, 30);
+
         foreach (var shift in shifts)
         {
             for (var ruleIndex = 0; ruleIndex < rules.Count; ruleIndex++)
@@ -162,7 +123,9 @@ public class ShiftReminderService
                     continue;
 
                 var startText = _formatService.FormatTime(shift.StartTime);
-                var rangeText = _formatService.FormatTimeRange(shift.StartTime, shift.EndTime);
+                var rangeText = shift.EndTime.HasValue
+                    ? _formatService.FormatTimeRange(shift.StartTime, shift.EndTime.Value)
+                    : $"{startText} (待更新)";
 
                 string description;
                 if (rule.Type == ReminderRuleType.MinutesBeforeStart)
@@ -181,30 +144,40 @@ public class ShiftReminderService
                 var titleKey = rule.Type == ReminderRuleType.MinutesBeforeStart
                     ? "reminder_title_soon"
                     : "reminder_title";
+                var title = _loc.T(titleKey);
 
-                var request = new NotificationRequest
+                try
                 {
-                    NotificationId = BuildNotificationId(shift.Id, ruleIndex),
-                    Title = _loc.T(titleKey),
-                    Description = description,
-                    Android =
+                    var request = new NotificationRequest
                     {
-                        ChannelId = AndroidChannelId,
-                        Priority = AndroidPriority.High
-                    },
-                    Schedule = new NotificationRequestSchedule
-                    {
-                        NotifyTime = notifyOffset,
-                        RepeatType = NotificationRepeat.No,
+                        NotificationId = BuildNotificationId(shift.Id, ruleIndex),
+                        Title = title,
+                        Description = description,
+                        ReturningData = "shift_reminder",
                         Android =
                         {
-                            ScheduleMode = scheduleMode
+                            ChannelId = AndroidChannelId,
+                            Priority = AndroidPriority.High
+                        },
+                        Schedule = new NotificationRequestSchedule
+                        {
+                            NotifyTime = notifyOffset,
+                            RepeatType = NotificationRepeat.No,
+                            Android =
+                            {
+                                ScheduleMode = scheduleMode
+                            }
                         }
-                    }
-                };
+                    };
 
-                await LocalNotificationCenter.Current.Show(request);
-                scheduledCount++;
+                    await LocalNotificationCenter.Current.Show(request);
+                    scheduledCount++;
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Show notification failed: {ex}");
+                }
+
                 if (nextAt is null || notifyOffset < nextAt)
                     nextAt = notifyOffset;
             }
@@ -215,7 +188,6 @@ public class ShiftReminderService
 
     private static int BuildNotificationId(int shiftId, int ruleIndex)
     {
-        // Keep stable, unique, and within int range for the notification plugin.
         unchecked
         {
             return shiftId * 100 + ruleIndex + 1;

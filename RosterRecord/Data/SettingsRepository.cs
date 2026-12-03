@@ -15,14 +15,15 @@ public class SettingsRepository
     private const string ReminderEnabledKey = "reminder_enabled";
     private const string ReminderTimeKey = "reminder_time";
     private const string ReminderRulesKey = "reminder_rules_json";
+    private const string TelegramReminderEnabledKey = "telegram_reminder_enabled";
+    private const string TelegramBotsKey = "telegram_bots_json";
     private const string HolidayRegionKey = "holiday_region";
     private const string PublicHolidaysKey = "public_holidays_json";
     private const string CurrentEmployeeKey = "current_employee";
     private const string GeminiApiKeyKey = "gemini_api_key";
-    private const string GeminiModelKey = "gemini_model";
+    private const string GeminiModelIdKey = "gemini_model_id";
     private const string UnpaidBreakRulesKey = "unpaid_break_rules_json";
-    private const string TelegramEnabledKey = "telegram_reminder_enabled";
-    private const string TelegramBotsKey = "telegram_bots_json";
+    private const string WeekStartDayKey = "week_start_day";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -44,7 +45,7 @@ public class SettingsRepository
             TimeFormat = Preferences.Default.Get(TimeFormatKey, "HH:mm"),
             Language = Preferences.Default.Get(LanguageKey, "zh-CN"),
             ReminderEnabled = Preferences.Default.Get(ReminderEnabledKey, true),
-            TelegramReminderEnabled = Preferences.Default.Get(TelegramEnabledKey, false),
+            TelegramReminderEnabled = Preferences.Default.Get(TelegramReminderEnabledKey, false),
             TelegramBots = LoadTelegramBots(),
             ReminderTime = reminderTime,
             ReminderRules = LoadReminderRules(reminderTime),
@@ -52,7 +53,8 @@ public class SettingsRepository
             PublicHolidays = LoadPublicHolidays(),
             CurrentEmployeeName = Preferences.Default.Get(CurrentEmployeeKey, string.Empty),
             GeminiApiKey = Preferences.Default.Get(GeminiApiKeyKey, string.Empty),
-            GeminiModel = Preferences.Default.Get(GeminiModelKey, "gemini-3.1-flash-lite")
+            GeminiModelId = Preferences.Default.Get(GeminiModelIdKey, "gemini-3.1-flash-lite"),
+            WeekStartDay = DayOfWeek.Friday
         };
 
         if (string.IsNullOrWhiteSpace(settings.CurrentEmployeeName))
@@ -61,8 +63,8 @@ public class SettingsRepository
         if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
             settings.GeminiApiKey = null;
 
-        if (string.IsNullOrWhiteSpace(settings.GeminiModel))
-            settings.GeminiModel = "gemini-3.1-flash-lite";
+        if (string.IsNullOrWhiteSpace(settings.GeminiModelId))
+            settings.GeminiModelId = "gemini-3.1-flash-lite";
 
         if (string.IsNullOrWhiteSpace(settings.DateFormat))
             settings.DateFormat = "yyyy-MM-dd";
@@ -75,6 +77,16 @@ public class SettingsRepository
 
         if (string.IsNullOrWhiteSpace(settings.HolidayRegionCode))
             settings.HolidayRegionCode = "AU-NT";
+
+        settings.WeekStartDay = DayOfWeek.Friday;
+
+        // Drop Reminder Server prefs left from the intermediate build.
+        Preferences.Default.Remove("reminder_server_enabled");
+        Preferences.Default.Remove("reminder_server_base_url");
+        Preferences.Default.Remove("reminder_server_api_key");
+        Preferences.Default.Remove("reminder_server_channel");
+        Preferences.Default.Remove("reminder_server_user_id");
+        Preferences.Default.Remove("reminder_server_chat_id");
 
         return Task.FromResult(settings);
     }
@@ -91,10 +103,9 @@ public class SettingsRepository
         Preferences.Default.Set(LanguageKey, settings.Language);
         Preferences.Default.Set(ReminderEnabledKey, settings.ReminderEnabled);
         Preferences.Default.Remove("clock_note_clipboard_enabled");
-        Preferences.Default.Set(TelegramEnabledKey, settings.TelegramReminderEnabled);
+        Preferences.Default.Set(TelegramReminderEnabledKey, settings.TelegramReminderEnabled);
         Preferences.Default.Set(TelegramBotsKey, JsonSerializer.Serialize(settings.TelegramBots ?? [], JsonOptions));
 
-        // Drop Reminder Server prefs if present from the temporary experiment.
         Preferences.Default.Remove("reminder_server_enabled");
         Preferences.Default.Remove("reminder_server_base_url");
         Preferences.Default.Remove("reminder_server_api_key");
@@ -114,10 +125,25 @@ public class SettingsRepository
         Preferences.Default.Set(PublicHolidaysKey, JsonSerializer.Serialize(settings.PublicHolidays ?? [], JsonOptions));
         Preferences.Default.Set(CurrentEmployeeKey, settings.CurrentEmployeeName ?? string.Empty);
         Preferences.Default.Set(GeminiApiKeyKey, settings.GeminiApiKey ?? string.Empty);
-        Preferences.Default.Set(
-            GeminiModelKey,
-            string.IsNullOrWhiteSpace(settings.GeminiModel) ? "gemini-3.1-flash-lite" : settings.GeminiModel.Trim());
+        Preferences.Default.Set(GeminiModelIdKey, string.IsNullOrWhiteSpace(settings.GeminiModelId) ? "gemini-3.1-flash-lite" : settings.GeminiModelId.Trim());
+        Preferences.Default.Set(WeekStartDayKey, (int)settings.WeekStartDay);
         return Task.CompletedTask;
+    }
+
+    private static List<TelegramBotConfig> LoadTelegramBots()
+    {
+        var json = Preferences.Default.Get(TelegramBotsKey, string.Empty);
+        if (string.IsNullOrWhiteSpace(json))
+            return [];
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<TelegramBotConfig>>(json, JsonOptions) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
     }
 
     private static List<UnpaidBreakRule> LoadUnpaidBreakRules()
@@ -164,22 +190,6 @@ public class SettingsRepository
                 TimeOfDay = legacyTime
             }
         ];
-    }
-
-    private static List<TelegramBotConfig> LoadTelegramBots()
-    {
-        var json = Preferences.Default.Get(TelegramBotsKey, string.Empty);
-        if (string.IsNullOrWhiteSpace(json))
-            return [];
-
-        try
-        {
-            return JsonSerializer.Deserialize<List<TelegramBotConfig>>(json, JsonOptions) ?? [];
-        }
-        catch
-        {
-            return [];
-        }
     }
 
     private static List<PublicHoliday> LoadPublicHolidays()

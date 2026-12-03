@@ -101,10 +101,10 @@ public partial class SalaryPageModel : ObservableObject
     private string _emptyShiftsText = string.Empty;
 
     [ObservableProperty]
-    private DateTime _rangeStart = RosterParserService.GetWeekStart(DateTime.Today, false);
+    private DateTime _rangeStart = DateTime.Today;
 
     [ObservableProperty]
-    private DateTime _rangeEnd = RosterParserService.GetWeekStart(DateTime.Today, false).AddDays(13);
+    private DateTime _rangeEnd = DateTime.Today;
 
     [ObservableProperty]
     private List<StatsPeriodOption> _periodOptions = [];
@@ -124,6 +124,9 @@ public partial class SalaryPageModel : ObservableObject
     [ObservableProperty]
     private List<Shift> _rangeShifts = [];
 
+    [ObservableProperty]
+    private bool _hasRangeShifts;
+
     public SalaryPageModel(
         EmployeeRepository employeeRepository,
         ShiftRepository shiftRepository,
@@ -142,7 +145,9 @@ public partial class SalaryPageModel : ObservableObject
         _formatService = formatService;
         _loc = loc;
         _errorHandler = errorHandler;
+        _suppress = true;
         ApplyLabels();
+        _suppress = false;
     }
 
     public Task OnAppearingAsync() => AppearingAsync();
@@ -166,10 +171,14 @@ public partial class SalaryPageModel : ObservableObject
             FocusedEmployeeName = SelectedEmployee?.Name ?? string.Empty;
             HasEmployee = SelectedEmployee is not null;
 
-            if (SelectedPeriod is null && PeriodOptions.Count > 0)
-                SelectedPeriod = PeriodOptions.FirstOrDefault(o => o.Key == "2w") ?? PeriodOptions[0];
+            if (RangeStart.Year < 2000)
+                RangeStart = DateTime.Today;
+            if (RangeEnd.Year < 2000)
+                RangeEnd = DateTime.Today;
+            if (RangeEnd.Date < RangeStart.Date)
+                RangeEnd = RangeStart.Date;
 
-            ApplyPeriodToEnd();
+            ApplyCustomPeriodFromDates();
             _suppress = false;
 
             if (!HasEmployee)
@@ -214,13 +223,13 @@ public partial class SalaryPageModel : ObservableObject
 
         var previousKey = SelectedPeriod?.Key;
         SelectedPeriod = PeriodOptions.FirstOrDefault(o => o.Key == previousKey)
-                         ?? PeriodOptions.FirstOrDefault(o => o.Key == "2w")
                          ?? PeriodOptions.FirstOrDefault();
     }
 
     private void ClearAll()
     {
         RangeShifts = [];
+        HasRangeShifts = false;
         RangeShiftText = RangeHoursText = RangePayText = string.Empty;
     }
 
@@ -346,11 +355,12 @@ public partial class SalaryPageModel : ObservableObject
 
             var summary = await _salaryCalculator.GetRangeSummaryAsync(SelectedEmployee.Id, from, to);
             RangeShiftText = $"{_loc.T("shifts")}: {summary.ShiftCount}";
-            RangeHoursText = $"{_loc.T("hours")}: {summary.TotalHours:F1}";
+            RangeHoursText = $"{_loc.T("hours")}: {_formatService.FormatWorkedHours(summary.TotalDuration)}";
             RangePayText = $"{_loc.T("pay")}: ¥{summary.TotalPay:F2}";
 
             var shifts = await _shiftRepository.GetByEmployeeRangeAsync(SelectedEmployee.Id, from, to);
             RangeShifts = _formatService.ApplyDisplay(shifts);
+            HasRangeShifts = RangeShifts.Count > 0;
         }
         catch (Exception ex)
         {

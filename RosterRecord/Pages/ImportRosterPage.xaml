@@ -3,49 +3,80 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
              xmlns:models="clr-namespace:RosterRecord.Models"
-             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
              x:Class="RosterRecord.Pages.ImportRosterPage"
              x:DataType="pageModels:ImportRosterPageModel"
              Title="{Binding PageTitle}">
 
     <ScrollView>
         <VerticalStackLayout Padding="{StaticResource LayoutPadding}" Spacing="16">
-            <Image Source="{Binding PreviewImage}" HeightRequest="180" Aspect="AspectFit"
-                   IsVisible="{Binding HasImage}" />
+            <Label Text="{Binding RosterSectionLabel}" Style="{StaticResource Title3}" />
+            <Border StrokeShape="RoundRectangle 12" StrokeThickness="0"
+                    BackgroundColor="{AppThemeBinding Light=#F3F4F6, Dark=#1F2937}"
+                    IsVisible="{Binding HasImage}"
+                    Padding="4">
+                <Image Source="{Binding PreviewImage}" HeightRequest="180" Aspect="AspectFit" />
+            </Border>
+            <Button Text="{Binding PickImageLabel}" Command="{Binding PickImageCommand}" />
 
-            <HorizontalStackLayout Spacing="12">
-                <Button Text="{Binding PickImageLabel}" Command="{Binding PickImageCommand}" HorizontalOptions="FillAndExpand" />
-                <Button Text="{Binding TakePhotoLabel}" Command="{Binding TakePhotoCommand}" HorizontalOptions="FillAndExpand" />
-            </HorizontalStackLayout>
+            <Label Text="{Binding PunchSectionLabel}" Style="{StaticResource Title3}" Margin="0,8,0,0" />
+            <Border StrokeShape="RoundRectangle 12" StrokeThickness="0"
+                    BackgroundColor="{AppThemeBinding Light=#F3F4F6, Dark=#1F2937}"
+                    IsVisible="{Binding HasPunchImage}"
+                    Padding="4">
+                <Image Source="{Binding PunchPreviewImage}" HeightRequest="180" Aspect="AspectFit" />
+            </Border>
+            <Button Text="{Binding PunchPickLabel}" Command="{Binding PickPunchImageCommand}" />
 
             <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
 
-            <Label Text="{Binding EmployeesLabel}" Style="{StaticResource Title3}" IsVisible="{Binding HasEmployees}" />
-            <Picker Title="{Binding PickEmployeeTitle}"
-                    ItemsSource="{Binding EmployeeNames}"
-                    SelectedItem="{Binding SelectedEmployee}" />
+            <VerticalStackLayout Spacing="6" IsVisible="{Binding HasEmployees}">
+                <Label Text="{Binding EmployeesLabel}" Style="{StaticResource Title3}" />
+                <Picker Title="{Binding PickEmployeeTitle}"
+                        ItemsSource="{Binding EmployeeNames}"
+                        SelectedItem="{Binding SelectedEmployee}" />
+            </VerticalStackLayout>
 
-            <Label Text="{Binding PeriodLabel}" Style="{StaticResource Title3}" />
-            <Picker Title="{Binding PeriodPickerTitle}"
-                    ItemsSource="{Binding WeekOptions}"
-                    SelectedIndex="{Binding WeekIndex}" />
+            <VerticalStackLayout Spacing="8" IsVisible="{Binding HasEmployees}">
+                <Label Text="{Binding PreviewLabel}" Style="{StaticResource Title3}" />
+                <!-- BindableLayout avoids CollectionView-inside-ScrollView layout thrash. -->
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding ParsedEntries}" Spacing="0">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="models:ParsedRosterEntry">
+                            <Border Margin="0,0,0,8" Padding="12" StrokeShape="RoundRectangle 8"
+                                    BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#2A2A2A}">
+                                <Grid ColumnDefinitions="110,*" ColumnSpacing="8" VerticalOptions="Center">
+                                    <Label Text="{Binding DayDisplay}" FontAttributes="Bold"
+                                           VerticalOptions="Center" />
+                                    <Label Grid.Column="1" Text="{Binding DisplayText}"
+                                           VerticalOptions="Center" HorizontalOptions="End"
+                                           TextColor="{AppThemeBinding Light=#1F2937, Dark=#F9FAFB}" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
 
-            <Label Text="{Binding PreviewLabel}" Style="{StaticResource Title3}" />
-            <CollectionView ItemsSource="{Binding ParsedEntries}">
-                <CollectionView.ItemTemplate>
-                    <DataTemplate x:DataType="models:ParsedRosterEntry">
-                        <Grid Padding="8" ColumnDefinitions="110,*">
-                            <Label Text="{Binding DayDisplay}" />
-                            <Label Grid.Column="1" Text="{Binding DisplayText}" />
-                        </Grid>
-                    </DataTemplate>
-                </CollectionView.ItemTemplate>
-            </CollectionView>
+            <VerticalStackLayout Spacing="8" IsVisible="{Binding HasPunchRecords}">
+                <Label Text="{Binding PunchPreviewLabel}" Style="{StaticResource Title3}" />
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding PunchRecordsView}" Spacing="0">
+                    <BindableLayout.ItemTemplate>
+                        <DataTemplate x:DataType="models:ParsedPunchRecord">
+                            <Border Margin="0,0,0,8" Padding="12" StrokeShape="RoundRectangle 8"
+                                    BackgroundColor="{AppThemeBinding Light=#ECFDF5, Dark=#064E3B}">
+                                <Label Text="{Binding DisplayText}" FontSize="13"
+                                       TextColor="{AppThemeBinding Light=#065F46, Dark=#D1FAE5}" />
+                            </Border>
+                        </DataTemplate>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
 
-            <Editor Text="{Binding OcrText}" HeightRequest="120" IsReadOnly="True"
-                    Placeholder="{Binding OcrPlaceholder}" />
-
-            <Button Text="{Binding SaveLabel}" Command="{Binding SaveCommand}" IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}" />
+            <Button Text="{Binding SaveLabel}"
+                    Command="{Binding SaveCommand}"
+                    HeightRequest="48"
+                    Margin="0,8,0,24"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}" />
         </VerticalStackLayout>
     </ScrollView>
 </ContentPage>

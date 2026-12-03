@@ -12,50 +12,96 @@ public class GeminiRosterResult
     public List<string> EmployeeNames { get; set; } = [];
     public List<ParsedRosterEntry> Shifts { get; set; } = [];
     public string RawText { get; set; } = string.Empty;
+    public DayOfWeek? DetectedStartDay { get; set; }
+    public DateTime? Week1StartDate { get; set; }
+    public DateTime? Week2StartDate { get; set; }
+    public bool HasTwoWeeks { get; set; }
+}
+
+public class GeminiPunchResult
+{
+    public List<string> EmployeeNames { get; set; } = [];
+    public List<ParsedPunchRecord> Records { get; set; } = [];
+    public string RawText { get; set; } = string.Empty;
+    public DateTime? CardWeekStart { get; set; }
+    public DateTime? CardWeekEnd { get; set; }
 }
 
 public class GeminiRosterVisionService
 {
     public const string DefaultModelId = "gemini-3.1-flash-lite";
+
+    public static readonly string[] AvailableModelIds =
+    [
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-3-flash-preview",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-1.5-flash",
+        "gemini-flash-latest"
+    ];
+
+    private static readonly string[] FallbackModelIds =
+    [
+        "gemini-3.5-flash",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+        "gemini-1.5-flash",
+        "gemini-flash-latest"
+    ];
+
     private readonly HttpClient _httpClient;
 
     private static readonly Dictionary<string, DayOfWeek> DayMap = new(StringComparer.OrdinalIgnoreCase)
     {
         ["Monday"] = DayOfWeek.Monday,
         ["Mon"] = DayOfWeek.Monday,
-        ["周二"] = DayOfWeek.Tuesday,
+        ["Mo"] = DayOfWeek.Monday,
+        ["周一"] = DayOfWeek.Monday,
+        ["星期一"] = DayOfWeek.Monday,
         ["Tuesday"] = DayOfWeek.Tuesday,
         ["Tue"] = DayOfWeek.Tuesday,
+        ["Tu"] = DayOfWeek.Tuesday,
+        ["周二"] = DayOfWeek.Tuesday,
+        ["星期二"] = DayOfWeek.Tuesday,
         ["Wednesday"] = DayOfWeek.Wednesday,
         ["Wed"] = DayOfWeek.Wednesday,
+        ["We"] = DayOfWeek.Wednesday,
+        ["周三"] = DayOfWeek.Wednesday,
+        ["星期三"] = DayOfWeek.Wednesday,
         ["Thursday"] = DayOfWeek.Thursday,
         ["Thu"] = DayOfWeek.Thursday,
+        ["Th"] = DayOfWeek.Thursday,
+        ["周四"] = DayOfWeek.Thursday,
+        ["星期四"] = DayOfWeek.Thursday,
         ["Friday"] = DayOfWeek.Friday,
         ["Fri"] = DayOfWeek.Friday,
+        ["Fr"] = DayOfWeek.Friday,
+        ["周五"] = DayOfWeek.Friday,
+        ["星期五"] = DayOfWeek.Friday,
         ["Saturday"] = DayOfWeek.Saturday,
         ["Sat"] = DayOfWeek.Saturday,
+        ["Sa"] = DayOfWeek.Saturday,
+        ["周六"] = DayOfWeek.Saturday,
+        ["星期六"] = DayOfWeek.Saturday,
         ["Sunday"] = DayOfWeek.Sunday,
         ["Sun"] = DayOfWeek.Sunday,
-        ["周一"] = DayOfWeek.Monday,
-        ["星期二"] = DayOfWeek.Tuesday,
-        ["星期三"] = DayOfWeek.Wednesday,
-        ["星期四"] = DayOfWeek.Thursday,
-        ["星期五"] = DayOfWeek.Friday,
-        ["星期六"] = DayOfWeek.Saturday,
-        ["星期日"] = DayOfWeek.Sunday,
+        ["Su"] = DayOfWeek.Sunday,
         ["周日"] = DayOfWeek.Sunday,
+        ["星期日"] = DayOfWeek.Sunday,
     };
 
     public GeminiRosterVisionService(HttpClient httpClient)
     {
         _httpClient = httpClient;
-        _httpClient.Timeout = TimeSpan.FromSeconds(180); // high-res image + thinking can be slow
+        _httpClient.Timeout = TimeSpan.FromSeconds(120);
     }
 
     public async Task<GeminiRosterResult> RecognizeAsync(
         byte[] imageBytes,
         string apiKey,
-        string? modelId = null,
+        string? preferredModel = null,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -64,130 +110,247 @@ public class GeminiRosterVisionService
         if (imageBytes.Length == 0)
             throw new InvalidOperationException("图片为空，请重新选择截图。");
 
-        var model = string.IsNullOrWhiteSpace(modelId) ? DefaultModelId : modelId.Trim();
-        var mimeType = DetectMimeType(imageBytes);
-        var base64 = Convert.ToBase64String(imageBytes);
+        var prompt = """
+            You are reading a PHOTO of a printed kitchen staff roster on paper.
+            The paper may be wrinkled, photographed at an angle, held by magnets, or have a crease down the middle. Mentally flatten the grid before reading.
 
-        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(apiKey.Trim())}";
+            PHYSICAL LAYOUT (this workplace always uses this form):
+            - TWO week tables side-by-side. LEFT = Week 1, RIGHT = Week 2.
+            - Header row: FRI SAT SUN MON TUE WED THU (week starts Friday).
+            - Date row immediately under the days, like 25-Sep-26. Year '26' = 2026.
+            - TOP block labelled AM = lunch. Printed start times: 10:00, 10:30, 10:45.
+            - BOTTOM block labelled PM = dinner. Printed start times: 5:00, 5:30, 5:45, 6:00
+              which MUST be stored as 24-hour 17:00, 17:30, 17:45, 18:00.
+            - Employee names are printed ONLY in the far-left column of Week 1 (AM block and again in the PM block).
+              Week 2 has NO names. Each Week-2 row is the SAME employee as the same horizontal row on the left. Trace the grid line straight across.
+            - Blank spacer rows between AM and PM are NOT employees.
+            - Names: output FIRST NAME ONLY (one word). Drop last names and suffixes. "Alisa AI" → "Alisa". Ali and Alisa are DIFFERENT people.
 
-        // First try with high image resolution + thinking; some models reject those fields,
-        // so fall back to a plain request on 400.
-        var (ok, status, responseText) = await PostAsync(url, BuildRequest(mimeType, base64, enhanced: true), ct);
-        if (!ok && status == 400 && !IsApiKeyError(responseText))
-            (ok, status, responseText) = await PostAsync(url, BuildRequest(mimeType, base64, enhanced: false), ct);
+            HOW TO READ EVERY CELL:
+            1. First read ALL names in the left column of AM, then ALL names in the left column of PM. Typical names: William, Ali, Tresna, Alisa, Sunny, Ken.
+            2. For each named row, read 7 Week-1 cells then 7 Week-2 cells, left-to-right, staying inside that row's horizontal lines.
+            3. Cell values:
+               - Printed or handwritten start time → that is the START (end = start + 4 hours, do not invent a finish time).
+               - Grey / shaded / filled cell → OFF.
+               - Completely empty cell → OFF.
+               - Asterisk "*" → ON DUTY. AM default 10:00, PM default 17:00.
+            4. HANDWRITING (very important):
+               - Pen times are real shifts. Common form: "6:00" written as "6 00", "6.00", "6.0", or "600" in the PM rows (especially Alisa).
+               - A row may be blank/OFF for some days and handwritten on others. Keep those times on THAT row only. Never give them to the employee above or below.
+            5. IGNORE:
+               - Footer text ("Note: If you're unwell / sick...").
+               - Header graffiti such as "7:30pm" on a day column. That is a shop note, NOT a staff start time. Do not create a 19:30 shift from it.
+               - The printed word DATE, AM, PM.
 
-        if (!ok)
-        {
-            var message = TryExtractGeminiError(responseText)
-                          ?? $"Gemini 请求失败（{status}）。请检查 API Key 与网络。";
-            throw new InvalidOperationException(message);
-        }
+            Output ONLY JSON. Prefer the grid (it is more accurate than a flat shift list). Each week array MUST have exactly 7 strings.
+            Use 24-hour HH:mm for working cells, "OFF" for off/grey/blank, "*" for asterisk.
 
-        var rawModelText = ExtractModelText(responseText);
+            {
+              "startDayOfWeek": "Friday",
+              "week1StartDate": "2026-09-25",
+              "week2StartDate": "2026-10-02",
+              "hasTwoWeeks": true,
+              "week1Dates": ["2026-09-25","2026-09-26","2026-09-27","2026-09-28","2026-09-29","2026-09-30","2026-10-01"],
+              "week2Dates": ["2026-10-02","2026-10-03","2026-10-04","2026-10-05","2026-10-06","2026-10-07","2026-10-08"],
+              "employees": ["William","Ali","Tresna","Alisa","Ken","Sunny"],
+              "amRows": [
+                {
+                  "employeeName": "William",
+                  "week1": ["OFF","OFF","OFF","OFF","10:00","10:00","10:00"],
+                  "week2": ["10:30","OFF","OFF","OFF","10:00","10:30","10:00"]
+                }
+              ],
+              "pmRows": [
+                {
+                  "employeeName": "Alisa",
+                  "week1": ["18:00","18:00","OFF","OFF","18:00","18:00","18:00"],
+                  "week2": ["17:45","17:45","OFF","OFF","18:00","18:00","18:00"]
+                },
+                {
+                  "employeeName": "William",
+                  "week1": ["*","*","*","*","*","*","*"],
+                  "week2": ["*","*","*","*","*","*","*"]
+                }
+              ],
+              "shifts": []
+            }
+
+            The amRows / pmRows example above is FORMAT ONLY. Read the actual photo; do not copy those sample times.
+            If you also fill "shifts", each item needs employeeName, weekNumber, dayOfWeek, shiftType, start, end, date.
+            """;
+
+        var rawModelText = await GenerateJsonFromImageAsync(prompt, imageBytes, apiKey, preferredModel, ct);
         var parsed = ParseRosterJson(rawModelText);
 
         return new GeminiRosterResult
         {
             EmployeeNames = parsed.EmployeeNames,
             Shifts = parsed.Shifts,
-            RawText = rawModelText
+            RawText = rawModelText,
+            DetectedStartDay = parsed.DetectedStartDay,
+            Week1StartDate = parsed.Week1StartDate,
+            Week2StartDate = parsed.Week2StartDate,
+            HasTwoWeeks = parsed.HasTwoWeeks
         };
     }
 
-    /// <summary>Kitchen roster only lists start times; these fill the end when missing.</summary>
-    public static readonly TimeSpan DefaultAmEnd = new(14, 30, 0);
-    public static readonly TimeSpan DefaultPmEnd = new(21, 30, 0);
-
-    private const string Prompt = """
-        You are transcribing a PHOTO of a printed restaurant kitchen roster. Your only job is to
-        copy what is printed in each cell. Do NOT guess, infer or fill in anything that is not printed.
-
-        Typical layout (verify against the image):
-        - The sheet may contain ONE or TWO weekly tables side by side (e.g. left = first week,
-          right = second week). Treat every date column in every table.
-        - Header: a weekday row (FRI SAT SUN MON TUE WED THU) and under it a date row such as
-          "04-Dec-26" (= 4 December 2026, format DD-Mon-YY).
-        - A small line under the dates (e.g. "7pm", "6.30pm") and a row of dots labelled "William"
-          belong to the manager. IGNORE them.
-        - The table is split into an "AM" block and a "PM" block. Each block lists staff names in the
-          left column (e.g. BEN, ATI, Tresna, Alisa). The same names appear in both blocks.
-        - A cell holds only a START time like "10:00", "10:30", "5:00", "5:45" (no am/pm, no end time).
-        - Grey shaded cells = closed. Blank cells = not working. Do not output them.
-
-        How to read reliably:
-        1. First find every date column and its date.
-        2. Then go block by block (AM, then PM) and name row by name row. Each name owns a band of
-           roughly two thin printed lines; a time belongs to the name whose band it sits in, even if
-           it is printed slightly lower than the name label.
-        3. Inside one column the names are always in the same top-to-bottom order as the left
-           column, and some names can be skipped. Times inside a column normally do not decrease
-           from top to bottom – use this to double-check which row a time is in.
-        4. Read every digit carefully: 10:00 vs 10:30 vs 10:45, 5:00 vs 5:30 vs 5:45.
-
-        Output one item per non-empty time cell:
-        - date: ISO yyyy-MM-dd from the column header (year "26" = 2026). Empty string if the
-          roster has no dates.
-        - weekday: English full weekday of that column (Monday..Sunday).
-        - section: "AM" or "PM" (the block), or "" if the roster has no such blocks.
-        - employeeName: the name exactly as printed in the left column.
-        - start: the time exactly as printed (e.g. "5:30"). Keep am/pm only if printed.
-        - end: the end time if one is printed in the cell, otherwise "".
-        - location: printed location/site if the roster has one, otherwise "".
-        """;
-
-    private static object BuildRequest(string mimeType, string base64, bool enhanced)
+    public async Task<GeminiPunchResult> RecognizePunchAsync(
+        byte[] imageBytes,
+        string apiKey,
+        string? preferredModel = null,
+        CancellationToken ct = default)
     {
-        var shiftSchema = new
-        {
-            type = "OBJECT",
-            properties = new Dictionary<string, object>
-            {
-                ["date"] = new { type = "STRING" },
-                ["weekday"] = new { type = "STRING" },
-                ["section"] = new { type = "STRING" },
-                ["employeeName"] = new { type = "STRING" },
-                ["start"] = new { type = "STRING" },
-                ["end"] = new { type = "STRING" },
-                ["location"] = new { type = "STRING" },
-            },
-            required = new[] { "date", "weekday", "section", "employeeName", "start", "end", "location" },
-            propertyOrdering = new[] { "date", "weekday", "section", "employeeName", "start", "end", "location" }
-        };
+        if (string.IsNullOrWhiteSpace(apiKey))
+            throw new InvalidOperationException("请先在设置中填写 Gemini API Key。");
 
-        var schema = new
-        {
-            type = "OBJECT",
-            properties = new Dictionary<string, object>
+        if (imageBytes.Length == 0)
+            throw new InvalidOperationException("图片为空，请重新选择打卡截图。");
+
+        var prompt = """
+            You are reading a PHOTO of a paper kitchen TIME CARD (Acroprint-style), often in a wall rack or held in a hand.
+            The photo may crop the top or the punch table. Read EVERYTHING that is visible.
+
+            CARD HEADER (often handwritten at the TOP — many photos crop this, look carefully):
+            - Employee name: FIRST NAME ONLY (one word). "Steven May" → "Steven", "Alisa AI" → "Alisa". Drop last names/suffixes.
+            - Pay-week DATE RANGE, e.g. "18 Sep - 24 Sep 26", "25 Sep - 01 Oct 26", "18-Sep-26 to 24-Sep-26".
+              Year '26' = 2026. This range is the ONLY reliable calendar for the card.
+            - Department such as Dining. Ignore it for punches.
+            - Printed 3-digit card/slot numbers (045, 049, 050, 051) are NOT dates.
+
+            HOW TO DATE EACH ROW:
+            Date = the unique day inside cardWeekStart..cardWeekEnd whose weekday matches the stamp.
+            Kitchen weeks are usually Friday→Thursday (e.g. 18 Sep Fri through 24 Sep Thu).
+            Fr=Friday, Sa=Saturday, Su=Sunday, Mo=Monday, Tu=Tuesday, We=Wednesday, Th=Thursday.
+            Example: range 25 Sep 2026 – 1 Oct 2026, stamp "Fr 10:43A" → 2026-09-25.
+
+            MACHINE STAMPS (jammed, no spaces):
+            IN: "09Fr10:43A", "Fr10:43A", "Sa5:55P", "Tu10:41A", "We10:42A", "We5:42P"
+            OUT: "Fr 2:45P", "Fr10:00P", "Sa 9:34P", "Tu 2:07P", "We 2:06P", "We 9:08P"
+            A=AM, P=PM → 24-hour: 10:43A=10:43, 2:45P=14:45, 5:55P=17:55, 10:00P=22:00.
+            The leading "09" in "09Fr10:43A" is NOT the 9th of the month and is NOT used for dating. Ignore it.
+
+            TABLE: START/IN, STOP/OUT, WORKED HOURS, ACCUMULATED TOTAL, COMMENTS.
+            WORKED HOURS / TOTAL such as 4:02, 3:39, 7:41, 17:57 are durations in h:mm
+            (4 hours 2 minutes), NEVER clock times and NEVER decimal hours like 4.02.
+            Ignore Overtime, tax boxes, Gross, Net.
+
+            HANDWRITING: red/pen IN such as "6.00" = 18:00 when OUT is a P time. Red "4.00" under hours is duration.
+
+            Each row is one shift. Same weekday twice = lunch AM then dinner PM.
+            Extra / last-minute shifts still go in the JSON — they are real work.
+
+            Return ONLY JSON:
             {
-                ["columns"] = new
+              "employees": ["Steven"],
+              "cardWeekStart": "2026-09-18",
+              "cardWeekEnd": "2026-09-24",
+              "records": [
                 {
-                    type = "ARRAY",
-                    description = "Every date column found, left to right, as yyyy-MM-dd (or weekday if no date).",
-                    items = new { type = "STRING" }
-                },
-                ["employees"] = new { type = "ARRAY", items = new { type = "STRING" } },
-                ["shifts"] = new { type = "ARRAY", items = shiftSchema }
-            },
-            required = new[] { "columns", "employees", "shifts" },
-            propertyOrdering = new[] { "columns", "employees", "shifts" }
-        };
+                  "employeeName": "Steven",
+                  "weekday": "Friday",
+                  "date": "2026-09-18",
+                  "shiftType": "AM",
+                  "clockIn": "10:43",
+                  "clockOut": "14:45"
+                }
+              ]
+            }
+            Sample values are FORMAT only. Read the photo. Skip blank rows.
+            Always output weekday. Output date when the header range is visible; otherwise weekday still required.
+            """;
 
-        var generationConfig = new Dictionary<string, object>
-        {
-            // Gemini 3 is tuned for the default temperature (1.0); low values can cause loops / worse reading.
-            ["responseMimeType"] = "application/json",
-            ["responseSchema"] = schema
-        };
+        var rawModelText = await GenerateJsonFromImageAsync(prompt, imageBytes, apiKey, preferredModel, ct);
+        var parsed = ParsePunchJson(rawModelText);
+        parsed.RawText = rawModelText;
+        return parsed;
+    }
 
-        if (enhanced)
+    private async Task<string> GenerateJsonFromImageAsync(
+        string prompt,
+        byte[] imageBytes,
+        string apiKey,
+        string? preferredModel,
+        CancellationToken ct)
+    {
+        var mimeType = DetectMimeType(imageBytes);
+        var base64 = Convert.ToBase64String(imageBytes);
+
+        var primary = string.IsNullOrWhiteSpace(preferredModel) ? DefaultModelId : preferredModel.Trim();
+        var modelsToTry = new List<string> { primary };
+        foreach (var fallback in FallbackModelIds)
         {
-            // A phone photo of a whole A4 sheet has tiny digits; default resolution blurs 10:00 / 10:30.
-            generationConfig["mediaResolution"] = "MEDIA_RESOLUTION_HIGH";
-            // Let the model reason about grid alignment before answering.
-            generationConfig["thinkingConfig"] = new { thinkingLevel = "high" };
+            if (!modelsToTry.Contains(fallback, StringComparer.OrdinalIgnoreCase))
+                modelsToTry.Add(fallback);
         }
 
-        return new
+        string? successText = null;
+        string? lastError = null;
+
+        foreach (var model in modelsToTry)
+        {
+            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={Uri.EscapeDataString(apiKey.Trim())}";
+            var highRes = model.Contains("gemini-3", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                var (ok, body, status) = await PostGenerateAsync(url, prompt, mimeType, base64, highRes, ct);
+                if (ok)
+                {
+                    successText = body;
+                    break;
+                }
+
+                if (highRes && status == System.Net.HttpStatusCode.BadRequest &&
+                    (body.Contains("media_resolution", StringComparison.OrdinalIgnoreCase) ||
+                     body.Contains("mediaResolution", StringComparison.OrdinalIgnoreCase)))
+                {
+                    (ok, body, status) = await PostGenerateAsync(url, prompt, mimeType, base64, highRes: false, ct);
+                    if (ok)
+                    {
+                        successText = body;
+                        break;
+                    }
+                }
+
+                lastError = TryExtractGeminiError(body) ?? $"Gemini 请求失败（{(int)status}）。请检查 API Key 与网络。";
+                if (status == System.Net.HttpStatusCode.NotFound)
+                    continue;
+            }
+            catch (Exception ex) when (model != modelsToTry[^1] && ex is not InvalidOperationException)
+            {
+                lastError = ex.Message;
+            }
+        }
+
+        if (successText is null)
+            throw new InvalidOperationException(lastError ?? "Gemini 请求失败。请检查网络或 API Key。");
+
+        return ExtractModelText(successText);
+    }
+
+    private async Task<(bool Ok, string Body, System.Net.HttpStatusCode Status)> PostGenerateAsync(
+        string url,
+        string prompt,
+        string mimeType,
+        string base64,
+        bool highRes,
+        CancellationToken ct)
+    {
+        object imagePart = highRes
+            ? new
+            {
+                inline_data = new { mime_type = mimeType, data = base64 },
+                media_resolution = new { level = "MEDIA_RESOLUTION_HIGH" }
+            }
+            : new
+            {
+                inline_data = new { mime_type = mimeType, data = base64 }
+            };
+
+        object generationConfig = highRes
+            ? new { temperature = 0.05, responseMimeType = "application/json", mediaResolution = "MEDIA_RESOLUTION_HIGH" }
+            : new { temperature = 0.05, responseMimeType = "application/json" };
+
+        var requestBody = new
         {
             contents = new[]
             {
@@ -195,43 +358,44 @@ public class GeminiRosterVisionService
                 {
                     parts = new object[]
                     {
-                        // Image first, then instructions (recommended ordering for vision prompts).
-                        new { inline_data = new { mime_type = mimeType, data = base64 } },
-                        new { text = Prompt }
+                        new { text = prompt },
+                        imagePart
                     }
                 }
             },
             generationConfig
         };
+
+        using var response = await _httpClient.PostAsJsonAsync(url, requestBody, ct);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        return (response.IsSuccessStatusCode, body, response.StatusCode);
     }
 
-    private async Task<(bool Ok, int Status, string Body)> PostAsync(string url, object body, CancellationToken ct)
+    public List<ParsedRosterEntry> FilterForEmployee(
+        IEnumerable<ParsedRosterEntry> shifts,
+        string employeeName,
+        int? weekFilter = null,
+        DayOfWeek weekStartDay = DayOfWeek.Friday)
     {
-        using var response = await _httpClient.PostAsJsonAsync(url, body, ct);
-        var text = await response.Content.ReadAsStringAsync(ct);
-        return (response.IsSuccessStatusCode, (int)response.StatusCode, text);
-    }
-
-    private static bool IsApiKeyError(string responseText) =>
-        responseText.Contains("API key", StringComparison.OrdinalIgnoreCase);
-
-    public List<ParsedRosterEntry> FilterForEmployee(IEnumerable<ParsedRosterEntry> shifts, string employeeName)
-    {
-        var target = NormalizeName(employeeName);
-        return shifts
+        var filtered = shifts
             .Where(s =>
             {
-                var name = NormalizeName(s.EmployeeName);
-                return name.Equals(target, StringComparison.OrdinalIgnoreCase)
-                       || name.Contains(target, StringComparison.OrdinalIgnoreCase)
-                       || target.Contains(name, StringComparison.OrdinalIgnoreCase);
-            })
-            // Same day can have both an AM and a PM shift (split shift) — keep both, drop exact duplicates only.
-            .GroupBy(s => (s.Date, s.DayOfWeek, s.StartTime))
+                if (!NamesEqual(s.EmployeeName, employeeName))
+                    return false;
+
+                if (weekFilter.HasValue && weekFilter.Value > 0)
+                    return s.WeekNumber == weekFilter.Value;
+
+                return true;
+            });
+
+        // Deduplicate only identical duplicate shifts (preserve both AM and PM split shifts)
+        return filtered
+            .GroupBy(s => (s.WeekNumber, s.DayOfWeek, s.StartTime?.Hours, s.StartTime?.Minutes, s.ShiftType))
             .Select(g => g.First())
-            .OrderBy(e => e.Date ?? DateTime.MaxValue)
-            .ThenBy(e => ((int)e.DayOfWeek + 6) % 7)
-            .ThenBy(e => e.StartTime)
+            .OrderBy(s => s.WeekNumber)
+            .ThenBy(s => ((int)s.DayOfWeek - (int)weekStartDay + 7) % 7)
+            .ThenBy(s => s.StartTime ?? TimeSpan.Zero)
             .ToList();
     }
 
@@ -241,8 +405,44 @@ public class GeminiRosterVisionService
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
-        // Only people with at least one parsed shift count (skips e.g. the manager row of dots).
+        DayOfWeek? detectedStartDay = null;
+        if (root.TryGetProperty("startDayOfWeek", out var startDayEl))
+        {
+            var rawDay = startDayEl.GetString();
+            if (!string.IsNullOrWhiteSpace(rawDay) && TryParseDay(rawDay, out var d))
+                detectedStartDay = d;
+        }
+
+        DateTime? week1StartDate = null;
+        if (root.TryGetProperty("week1StartDate", out var w1El) &&
+            TryParseRosterDate(w1El.GetString(), out var w1Date))
+        {
+            week1StartDate = w1Date;
+        }
+
+        DateTime? week2StartDate = null;
+        if (root.TryGetProperty("week2StartDate", out var w2El) &&
+            TryParseRosterDate(w2El.GetString(), out var w2Date))
+        {
+            week2StartDate = w2Date;
+        }
+
+        var hasTwoWeeks = false;
+        if (root.TryGetProperty("hasTwoWeeks", out var twoWeeksEl) && twoWeeksEl.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            hasTwoWeeks = twoWeeksEl.GetBoolean();
+        }
+
         var employees = new List<string>();
+        if (root.TryGetProperty("employees", out var employeesEl) && employeesEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in employeesEl.EnumerateArray())
+            {
+                var name = EmployeeNameMatching.NormalizeRecognizedName(item.GetString());
+                if (!string.IsNullOrWhiteSpace(name))
+                    employees.Add(name);
+            }
+        }
 
         var shifts = new List<ParsedRosterEntry>();
         if (root.TryGetProperty("shifts", out var shiftsEl) && shiftsEl.ValueKind == JsonValueKind.Array)
@@ -251,69 +451,553 @@ public class GeminiRosterVisionService
             {
                 var name = GetString(item, "employeeName", "employee", "name");
                 var location = GetString(item, "location", "store", "site");
-                var dayRaw = GetString(item, "weekday", "dayOfWeek", "day");
-                var dateRaw = GetString(item, "date");
-                var section = (GetString(item, "section") ?? string.Empty).Trim().ToUpperInvariant();
+                var dayRaw = GetString(item, "dayOfWeek", "day", "weekday");
                 var startRaw = GetString(item, "start", "startTime");
                 var endRaw = GetString(item, "end", "endTime");
+                var shiftType = GetString(item, "shiftType", "type", "period") ?? string.Empty;
+                var dateRaw = GetString(item, "date", "shiftDate");
 
-                if (string.IsNullOrWhiteSpace(name))
+                var weekNumber = 1;
+                if (item.TryGetProperty("weekNumber", out var wnEl))
+                {
+                    if (wnEl.ValueKind == JsonValueKind.Number)
+                        weekNumber = wnEl.GetInt32();
+                    else if (int.TryParse(wnEl.GetString(), out var wn))
+                        weekNumber = wn;
+                }
+
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(dayRaw) || !IsLikelyEmployeeName(name))
                     continue;
 
-                // The printed date is the source of truth; weekday is only a fallback.
-                DateTime? date = TryParseDate(dateRaw, out var d) ? d : null;
-                DayOfWeek day;
-                if (date.HasValue)
-                    day = date.Value.DayOfWeek;
-                else if (string.IsNullOrWhiteSpace(dayRaw) || !TryParseDay(dayRaw, out day))
+                if (!TryParseDay(dayRaw, out var day))
                     continue;
 
-                var startHasMarker = HasAmPmMarker(startRaw);
+                var isPm = shiftType.Equals("PM", StringComparison.OrdinalIgnoreCase) ||
+                           (startRaw != null && startRaw.Contains("PM", StringComparison.OrdinalIgnoreCase));
+                var isAm = shiftType.Equals("AM", StringComparison.OrdinalIgnoreCase) ||
+                           (startRaw != null && startRaw.Contains("AM", StringComparison.OrdinalIgnoreCase));
+
                 var start = ParseTime(startRaw);
                 if (start is null)
+                {
+                    if (startRaw != null && startRaw.Contains('*'))
+                    {
+                        start = isPm ? ShiftDefaults.TypicalPmStart : ShiftDefaults.TypicalAmStart;
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                }
+
+                // If shift is in PM section and time was parsed as < 12 (e.g. 5:00 -> 05:00), adjust to 17:00
+                if (isPm && start.Value.Hours < 12)
+                {
+                    start = start.Value.Add(TimeSpan.FromHours(12));
+                }
+
+                // Header notes like "7:30pm" are not staff start times.
+                if (isPm && start.Value.Hours >= 19)
                     continue;
 
-                // Roster prints 12-hour times without am/pm; the PM block means afternoon/evening.
-                if (section == "PM" && !startHasMarker && start.Value.Hours < 12)
-                    start = start.Value.Add(TimeSpan.FromHours(12));
-
                 var end = ParseTime(endRaw);
-                var estimated = false;
-                if (end is not null && !HasAmPmMarker(endRaw) && end.Value.Hours < 12 && end <= start)
-                    end = end.Value.Add(TimeSpan.FromHours(12)); // e.g. start 17:00, end "9:30" -> 21:30
+                if (end is not null && isPm && end.Value.Hours < 12)
+                {
+                    end = end.Value.Add(TimeSpan.FromHours(12));
+                }
+
+                // If end time is not provided, provide reasonable default duration
                 if (end is null)
                 {
-                    end = start.Value.Hours >= 15 || section == "PM" ? DefaultPmEnd : DefaultAmEnd;
-                    if (end <= start)
-                        end = start.Value.Add(TimeSpan.FromHours(4));
-                    estimated = true;
+                    if (isPm || start.Value.Hours >= 16)
+                        shiftType = "PM";
+                    else if (isAm || start.Value.Hours < 14)
+                        shiftType = "AM";
+                    end = start.Value.Add(ShiftDefaults.Duration);
                 }
+
+                if (string.IsNullOrWhiteSpace(shiftType))
+                {
+                    shiftType = start.Value.Hours >= 15 ? "PM" : "AM";
+                }
+
+                DateTime? specificDate = null;
+                if (!string.IsNullOrWhiteSpace(dateRaw) && TryParseRosterDate(dateRaw, out var sDate))
+                {
+                    specificDate = sDate;
+                }
+
+                if (weekNumber > 1)
+                    hasTwoWeeks = true;
+
+                var employeeName = EmployeeNameMatching.NormalizeRecognizedName(name);
+                if (string.IsNullOrWhiteSpace(employeeName))
+                    continue;
 
                 shifts.Add(new ParsedRosterEntry
                 {
-                    EmployeeName = name.Trim(),
+                    EmployeeName = employeeName,
                     Location = location?.Trim() ?? string.Empty,
                     DayOfWeek = day,
-                    Date = date,
-                    Section = section is "AM" or "PM" ? section : string.Empty,
                     StartTime = start,
                     EndTime = end,
-                    EndTimeEstimated = estimated
+                    WeekNumber = weekNumber,
+                    ShiftType = shiftType,
+                    SpecificDate = specificDate,
+                    IsEndEstimated = true,
+                    IsClockAdjusted = false
                 });
 
-                if (!employees.Any(e => e.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)))
-                    employees.Add(name.Trim());
+                if (!employees.Any(e => NamesEqual(e, employeeName)))
+                    employees.Add(employeeName);
             }
+        }
+
+        var listedShifts = shifts.ToList();
+        shifts.Clear();
+        AppendGridShifts(root, shifts, employees, ref hasTwoWeeks, week1StartDate, week2StartDate, detectedStartDay);
+        if (shifts.Count == 0)
+            shifts.AddRange(listedShifts);
+
+        shifts = DeduplicateRosterShifts(shifts);
+
+        if (detectedStartDay is null && shifts.Count > 0)
+        {
+            detectedStartDay = shifts[0].DayOfWeek;
+        }
+
+        if (week1StartDate is null)
+        {
+            var w1Dates = shifts.Where(s => s.WeekNumber == 1 && s.SpecificDate.HasValue).Select(s => s.SpecificDate!.Value).ToList();
+            if (w1Dates.Count > 0)
+                week1StartDate = w1Dates.Min();
+        }
+
+        if (week2StartDate is null)
+        {
+            var w2Dates = shifts.Where(s => s.WeekNumber == 2 && s.SpecificDate.HasValue).Select(s => s.SpecificDate!.Value).ToList();
+            if (w2Dates.Count > 0)
+                week2StartDate = w2Dates.Min();
         }
 
         return new GeminiRosterResult
         {
             EmployeeNames = employees
-                .GroupBy(n => NormalizeName(n))
-                .Select(g => g.OrderByDescending(n => n.Length).First())
+                .Where(IsLikelyEmployeeName)
+                .GroupBy(n => EmployeeNameMatching.FirstNameKey(n))
+                .Select(g => g.Aggregate(EmployeeNameMatching.PreferCanonical)!)
                 .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
                 .ToList(),
-            Shifts = shifts
+            Shifts = shifts,
+            DetectedStartDay = detectedStartDay,
+            Week1StartDate = week1StartDate,
+            Week2StartDate = week2StartDate,
+            HasTwoWeeks = hasTwoWeeks
+        };
+    }
+
+    private static void AppendGridShifts(
+        JsonElement root,
+        List<ParsedRosterEntry> shifts,
+        List<string> employees,
+        ref bool hasTwoWeeks,
+        DateTime? week1StartDate,
+        DateTime? week2StartDate,
+        DayOfWeek? detectedStartDay)
+    {
+        var startDay = detectedStartDay ?? DayOfWeek.Friday;
+        var days = Enumerable.Range(0, 7)
+            .Select(i => (DayOfWeek)(((int)startDay + i) % 7))
+            .ToArray();
+
+        var week1Dates = ReadDateArray(root, "week1Dates", week1StartDate);
+        var week2Dates = ReadDateArray(root, "week2Dates", week2StartDate);
+
+        var gridShifts = new List<ParsedRosterEntry>();
+        AppendSectionRows(root, "amRows", "AM", days, week1Dates, week2Dates, gridShifts, employees, ref hasTwoWeeks);
+        AppendSectionRows(root, "pmRows", "PM", days, week1Dates, week2Dates, gridShifts, employees, ref hasTwoWeeks);
+
+        if (gridShifts.Count == 0)
+            return;
+
+        // Grid reading is more reliable for this paper roster; keep both and dedupe later.
+        shifts.AddRange(gridShifts);
+    }
+
+    private static void AppendSectionRows(
+        JsonElement root,
+        string propertyName,
+        string shiftType,
+        DayOfWeek[] days,
+        DateTime?[] week1Dates,
+        DateTime?[] week2Dates,
+        List<ParsedRosterEntry> shifts,
+        List<string> employees,
+        ref bool hasTwoWeeks)
+    {
+        if (!root.TryGetProperty(propertyName, out var rowsEl) || rowsEl.ValueKind != JsonValueKind.Array)
+            return;
+
+        var isPm = shiftType.Equals("PM", StringComparison.OrdinalIgnoreCase);
+
+        foreach (var row in rowsEl.EnumerateArray())
+        {
+            var rawName = GetString(row, "employeeName", "employee", "name");
+            var name = EmployeeNameMatching.NormalizeRecognizedName(rawName);
+            if (!IsLikelyEmployeeName(name))
+                continue;
+
+            if (!employees.Any(e => NamesEqual(e, name)))
+                employees.Add(name);
+
+            AppendWeekCells(row, "week1", 1, name, shiftType, isPm, days, week1Dates, shifts, ref hasTwoWeeks);
+            AppendWeekCells(row, "week2", 2, name, shiftType, isPm, days, week2Dates, shifts, ref hasTwoWeeks);
+        }
+    }
+
+    private static void AppendWeekCells(
+        JsonElement row,
+        string propertyName,
+        int weekNumber,
+        string employeeName,
+        string shiftType,
+        bool isPm,
+        DayOfWeek[] days,
+        DateTime?[] dates,
+        List<ParsedRosterEntry> shifts,
+        ref bool hasTwoWeeks)
+    {
+        var cells = ReadCellArray(row, propertyName);
+        if (cells.Count == 0)
+            return;
+
+        if (weekNumber > 1)
+            hasTwoWeeks = true;
+
+        for (var i = 0; i < Math.Min(7, cells.Count); i++)
+        {
+            if (!TryParseGridCell(cells[i], isPm, out var start))
+                continue;
+
+            shifts.Add(new ParsedRosterEntry
+            {
+                EmployeeName = employeeName,
+                DayOfWeek = days[i],
+                StartTime = start,
+                EndTime = start.Add(ShiftDefaults.Duration),
+                WeekNumber = weekNumber,
+                ShiftType = shiftType,
+                SpecificDate = i < dates.Length ? dates[i] : null,
+                IsEndEstimated = true,
+                IsClockAdjusted = false
+            });
+        }
+    }
+
+    private static bool TryParseGridCell(string raw, bool isPm, out TimeSpan start)
+    {
+        start = default;
+        if (IsOffCell(raw))
+            return false;
+
+        if (IsAsteriskCell(raw))
+        {
+            start = isPm ? ShiftDefaults.TypicalPmStart : ShiftDefaults.TypicalAmStart;
+            return true;
+        }
+
+        var parsed = ParseTime(raw);
+        if (parsed is null)
+            return false;
+
+        start = parsed.Value;
+        if (isPm && start.Hours < 12)
+            start = start.Add(TimeSpan.FromHours(12));
+
+        if (!isPm && start.Hours is < 8 or >= 15)
+            return false;
+        if (isPm && (start.Hours < 15 || start.Hours >= 19))
+            return false;
+
+        return true;
+    }
+
+    private static List<string> ReadCellArray(JsonElement row, string propertyName)
+    {
+        if (!row.TryGetProperty(propertyName, out var el) || el.ValueKind != JsonValueKind.Array)
+            return [];
+
+        var list = new List<string>();
+        foreach (var item in el.EnumerateArray())
+        {
+            list.Add(item.ValueKind switch
+            {
+                JsonValueKind.String => item.GetString() ?? string.Empty,
+                JsonValueKind.Null => string.Empty,
+                _ => item.ToString()
+            });
+        }
+
+        while (list.Count < 7)
+            list.Add("OFF");
+
+        return list;
+    }
+
+    private static DateTime?[] ReadDateArray(JsonElement root, string propertyName, DateTime? weekStart)
+    {
+        var dates = new DateTime?[7];
+        if (root.TryGetProperty(propertyName, out var el) && el.ValueKind == JsonValueKind.Array)
+        {
+            var i = 0;
+            foreach (var item in el.EnumerateArray())
+            {
+                if (i >= 7) break;
+                if (item.ValueKind == JsonValueKind.String && TryParseRosterDate(item.GetString(), out var date))
+                    dates[i] = date.Date;
+                i++;
+            }
+        }
+
+        if (weekStart.HasValue)
+        {
+            for (var i = 0; i < 7; i++)
+            {
+                if (!dates[i].HasValue)
+                    dates[i] = weekStart.Value.Date.AddDays(i);
+            }
+        }
+
+        return dates;
+    }
+
+    private static List<ParsedRosterEntry> DeduplicateRosterShifts(List<ParsedRosterEntry> shifts) =>
+        shifts
+            .Where(s => IsLikelyEmployeeName(s.EmployeeName) && s.StartTime.HasValue)
+            .GroupBy(s => (
+                NormalizeName(s.EmployeeName),
+                s.WeekNumber,
+                s.DayOfWeek,
+                s.ShiftType.ToUpperInvariant(),
+                s.StartTime?.Hours,
+                s.StartTime?.Minutes))
+            .Select(g => g.First())
+            .ToList();
+
+    private static bool IsOffCell(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return true;
+
+        var value = raw.Trim();
+        return value.Equals("OFF", StringComparison.OrdinalIgnoreCase)
+               || value.Equals("REST", StringComparison.OrdinalIgnoreCase)
+               || value.Equals("RDO", StringComparison.OrdinalIgnoreCase)
+               || value.Equals("GREY", StringComparison.OrdinalIgnoreCase)
+               || value.Equals("SHADED", StringComparison.OrdinalIgnoreCase)
+               || value.Equals("BLANK", StringComparison.OrdinalIgnoreCase)
+               || value is "-" or "/" or "—" or "–";
+    }
+
+    private static bool IsAsteriskCell(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        var value = raw.Trim();
+        return value.Contains('*')
+               || value.Equals("star", StringComparison.OrdinalIgnoreCase)
+               || value.Equals("duty", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsLikelyEmployeeName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        var value = raw.Trim();
+        if (value.Length is < 2 or > 24)
+            return false;
+
+        string[] blocked =
+        [
+            "DATE", "AM", "PM", "NOTE", "NAME", "TIME", "OFF", "REST",
+            "FRI", "SAT", "SUN", "MON", "TUE", "WED", "THU",
+            "FRIDAY", "SATURDAY", "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY"
+        ];
+        if (blocked.Any(b => value.Equals(b, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        if (value.Contains("unwell", StringComparison.OrdinalIgnoreCase) ||
+            value.Contains("sick", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return value.Count(char.IsLetter) >= 2;
+    }
+
+    private static bool NamesEqual(string? left, string? right) =>
+        EmployeeNameMatching.Matches(left, right);
+
+    private static GeminiPunchResult ParsePunchJson(string rawModelText)
+    {
+        var json = UnwrapJson(rawModelText);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var employees = new List<string>();
+        if (root.TryGetProperty("employees", out var employeesEl) && employeesEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in employeesEl.EnumerateArray())
+            {
+                var name = EmployeeNameMatching.NormalizeRecognizedName(item.GetString());
+                if (!string.IsNullOrWhiteSpace(name))
+                    employees.Add(name);
+            }
+        }
+
+        var records = new List<ParsedPunchRecord>();
+        int? cardMonth = ReadOptionalMonth(root, "cardMonth", "month");
+        var cardWeekStart = ReadDateProperty(root, "cardWeekStart", "weekStart", "periodStart", "startDate");
+        var cardWeekEnd = ReadDateProperty(root, "cardWeekEnd", "weekEnd", "periodEnd", "endDate");
+        if ((!cardWeekStart.HasValue || !cardWeekEnd.HasValue) &&
+            TryExtractPeriodFromText(rawModelText, out var extractedStart, out var extractedEnd))
+        {
+            cardWeekStart ??= extractedStart;
+            cardWeekEnd ??= extractedEnd;
+        }
+
+        if (cardWeekStart.HasValue && !cardWeekEnd.HasValue)
+            cardWeekEnd = cardWeekStart.Value.AddDays(6);
+        if (cardWeekEnd.HasValue && !cardWeekStart.HasValue)
+            cardWeekStart = cardWeekEnd.Value.AddDays(-6);
+
+        if (root.TryGetProperty("records", out var recordsEl) && recordsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in recordsEl.EnumerateArray())
+            {
+                var name = GetString(item, "employeeName", "employee", "name") ?? string.Empty;
+                var dateRaw = GetString(item, "date", "workDate", "shiftDate");
+                var clockInRaw = GetString(item, "clockIn", "clock_in", "in", "start", "startTime");
+                var clockOutRaw = GetString(item, "clockOut", "clock_out", "out", "end", "endTime");
+                var shiftType = GetString(item, "shiftType", "type", "period") ?? string.Empty;
+                var weekdayRaw = GetString(item, "weekday", "dayOfWeek", "day");
+
+                var stampIn = ParseClockStamp(clockInRaw);
+                var stampOut = ParseClockStamp(clockOutRaw);
+
+                int? month = ReadOptionalMonth(item, "month", "monthNumber")
+                             ?? stampIn.MonthNumber
+                             ?? stampOut.MonthNumber
+                             ?? cardMonth;
+                cardMonth ??= month;
+
+                DayOfWeek? weekday = null;
+                if (!string.IsNullOrWhiteSpace(weekdayRaw) && TryParseDay(weekdayRaw, out var parsedDay))
+                    weekday = parsedDay;
+                weekday ??= stampIn.Weekday ?? stampOut.Weekday;
+
+                DateTime date = default;
+                var hasDate = !string.IsNullOrWhiteSpace(dateRaw) && TryParseRosterDate(dateRaw, out date);
+                if (hasDate && month is >= 1 and <= 12 && !cardWeekStart.HasValue)
+                {
+                    // Reject dates invented from the stamp prefix as a day-of-month (09Fr → 2026-10-09).
+                    if (date.Day == month.Value && date.Month != month.Value)
+                        hasDate = false;
+                    else if (date.Month != month.Value)
+                        hasDate = false;
+                }
+
+                if (weekday.HasValue && cardWeekStart.HasValue)
+                {
+                    var fromPeriod = PunchRecordService.DateInPeriod(
+                        cardWeekStart.Value,
+                        cardWeekEnd ?? cardWeekStart.Value.AddDays(6),
+                        weekday.Value);
+                    if (fromPeriod.HasValue)
+                    {
+                        date = fromPeriod.Value;
+                        hasDate = true;
+                    }
+                }
+                else if (hasDate && weekday.HasValue && date.DayOfWeek != weekday.Value)
+                {
+                    hasDate = false;
+                }
+
+                var isPm = shiftType.Equals("PM", StringComparison.OrdinalIgnoreCase)
+                           || stampIn.IsPm == true
+                           || stampOut.IsPm == true;
+
+                var isAm = shiftType.Equals("AM", StringComparison.OrdinalIgnoreCase)
+                           || stampIn.IsPm == false;
+
+                var clockIn = stampIn.Time ?? ParseTime(clockInRaw);
+                var clockOut = stampOut.Time ?? ParseTime(clockOutRaw);
+                if (clockOut is null)
+                    continue;
+
+                weekday ??= stampIn.Weekday ?? stampOut.Weekday;
+                if (!hasDate && weekday is null)
+                    continue;
+
+                if (clockIn is not null && clockOut.Value.Hours >= 20 && clockIn.Value.Hours is >= 5 and <= 8)
+                {
+                    isPm = true;
+                    shiftType = "PM";
+                    clockIn = clockIn.Value.Hours < 12
+                        ? clockIn.Value.Add(TimeSpan.FromHours(12))
+                        : clockIn;
+                }
+
+                if (isPm && clockIn is not null && clockIn.Value.Hours < 12)
+                    clockIn = clockIn.Value.Add(TimeSpan.FromHours(12));
+                if ((isPm || stampOut.IsPm == true) && clockOut.Value.Hours < 12)
+                    clockOut = clockOut.Value.Add(TimeSpan.FromHours(12));
+
+                if (clockIn is not null && clockOut <= clockIn && clockOut.Value.Hours < 12)
+                    clockOut = clockOut.Value.Add(TimeSpan.FromHours(12));
+
+                if (string.IsNullOrWhiteSpace(shiftType))
+                {
+                    var hint = clockIn ?? clockOut.Value;
+                    if (isPm || hint.Hours >= 16)
+                        shiftType = "PM";
+                    else if (isAm || hint.Hours < 14)
+                        shiftType = "AM";
+                }
+
+                var employeeName = EmployeeNameMatching.NormalizeRecognizedName(name);
+                records.Add(new ParsedPunchRecord
+                {
+                    EmployeeName = employeeName,
+                    Date = hasDate ? date.Date : default,
+                    Weekday = weekday ?? (hasDate ? date.DayOfWeek : null),
+                    MonthNumber = month ?? (hasDate ? date.Month : cardWeekStart?.Month),
+                    PeriodStart = cardWeekStart,
+                    PeriodEnd = cardWeekEnd,
+                    ClockIn = clockIn,
+                    ClockOut = clockOut,
+                    ShiftType = shiftType
+                });
+
+                if (!string.IsNullOrWhiteSpace(employeeName) &&
+                    !employees.Any(e => NamesEqual(e, employeeName)))
+                {
+                    employees.Add(employeeName);
+                }
+            }
+        }
+
+        return new GeminiPunchResult
+        {
+            EmployeeNames = employees
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .GroupBy(n => EmployeeNameMatching.FirstNameKey(n))
+                .Select(g => g.Aggregate(EmployeeNameMatching.PreferCanonical)!)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            Records = records,
+            CardWeekStart = cardWeekStart,
+            CardWeekEnd = cardWeekEnd
         };
     }
 
@@ -390,6 +1074,53 @@ public class GeminiRosterVisionService
         return null;
     }
 
+    private static DateTime? ReadDateProperty(JsonElement element, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (!element.TryGetProperty(name, out var el) || el.ValueKind != JsonValueKind.String)
+                continue;
+            if (TryParseRosterDate(el.GetString(), out var date))
+                return date.Date;
+        }
+
+        return null;
+    }
+
+    private static bool TryExtractPeriodFromText(string raw, out DateTime start, out DateTime end)
+    {
+        start = default;
+        end = default;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        var match = Regex.Match(
+            raw,
+            @"(?<a>\d{1,2}\s*[A-Za-z]{3,9}\.?(?:\s*-?\s*\d{2,4})?)\s*(?:-|–|—|~|to)\s*(?<b>\d{1,2}\s*[A-Za-z]{3,9}\.?\s*-?\s*\d{2,4})",
+            RegexOptions.IgnoreCase);
+        if (!match.Success)
+            return false;
+
+        var left = match.Groups["a"].Value.Trim();
+        var right = match.Groups["b"].Value.Trim();
+        if (!TryParseRosterDate(right, out end))
+            return false;
+
+        if (!TryParseRosterDate(left, out start) &&
+            !TryParseRosterDate($"{left} {end:yy}", out start) &&
+            !TryParseRosterDate($"{left} {end:yyyy}", out start))
+        {
+            return false;
+        }
+
+        if (start.Year < 2000)
+            start = new DateTime(end.Year, start.Month, start.Day);
+        if (end < start)
+            end = end.AddYears(1);
+
+        return true;
+    }
+
     private static string? GetString(JsonElement element, params string[] names)
     {
         foreach (var name in names)
@@ -409,43 +1140,89 @@ public class GeminiRosterVisionService
         return Enum.TryParse(raw.Trim(), true, out day);
     }
 
-    private static readonly string[] DateFormats =
-    [
-        "yyyy-MM-dd", "yyyy-M-d", "dd-MMM-yy", "d-MMM-yy", "dd-MMM-yyyy", "d-MMM-yyyy", "dd/MM/yyyy", "d/M/yyyy"
-    ];
-
-    private static bool TryParseDate(string? raw, out DateTime date)
+    private static ClockStamp ParseClockStamp(string? raw)
     {
-        date = default;
         if (string.IsNullOrWhiteSpace(raw))
-            return false;
+            return default;
 
-        if (!DateTime.TryParseExact(raw.Trim(), DateFormats, CultureInfo.InvariantCulture,
-                DateTimeStyles.None, out var parsed))
-            return false;
+        var text = raw.Trim().Replace('：', ':');
+        var compact = Regex.Replace(text, @"\s+", string.Empty);
 
-        // Sanity check: a roster date should be near today; reject hallucinated years.
-        if (Math.Abs((parsed - DateTime.Today).TotalDays) > 400)
-            return false;
+        foreach (var candidate in new[] { text, compact })
+        {
+            var match = Regex.Match(
+                candidate,
+                @"(?:(?<day>\d{1,2})?(?<wd>Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Mon|Tue|Wed|Thu|Fri|Sat|Sun|Mo|Tu|We|Th|Fr|Sa|Su))?(?<h>\d{1,2})[:.](?<m>\d{2})\s*(?<ap>[AaPp])\.?\s*[Mm]?",
+                RegexOptions.IgnoreCase);
+            if (!match.Success)
+                continue;
 
-        date = parsed.Date;
-        return true;
+            var hour = int.Parse(match.Groups["h"].Value, CultureInfo.InvariantCulture);
+            var minute = int.Parse(match.Groups["m"].Value, CultureInfo.InvariantCulture);
+            var isPm = match.Groups["ap"].Value.StartsWith("P", StringComparison.OrdinalIgnoreCase);
+            if (isPm && hour < 12) hour += 12;
+            if (!isPm && hour == 12) hour = 0;
+            if (hour is < 0 or >= 24 || minute is < 0 or >= 60)
+                continue;
+
+            DayOfWeek? weekday = null;
+            if (match.Groups["wd"].Success && TryParseDay(match.Groups["wd"].Value, out var d))
+                weekday = d;
+
+            int? monthNumber = null;
+            if (match.Groups["day"].Success &&
+                match.Groups["wd"].Success &&
+                int.TryParse(match.Groups["day"].Value, out var prefix) &&
+                prefix is >= 1 and <= 12)
+            {
+                monthNumber = prefix;
+            }
+
+            return new ClockStamp(new TimeSpan(hour, minute, 0), weekday, monthNumber, isPm);
+        }
+
+        return new ClockStamp(null, null, null, null);
     }
 
-    private static bool HasAmPmMarker(string? raw) =>
-        !string.IsNullOrWhiteSpace(raw) && Regex.IsMatch(raw, @"\d\s*[AaPp]\.?\s*[Mm]?\.?\s*$");
+    private readonly record struct ClockStamp(TimeSpan? Time, DayOfWeek? Weekday, int? MonthNumber, bool? IsPm);
+
+    private static int? ReadOptionalMonth(JsonElement element, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (!element.TryGetProperty(name, out var el))
+                continue;
+
+            if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var n) && n is >= 1 and <= 12)
+                return n;
+            if (int.TryParse(el.GetString(), out var parsed) && parsed is >= 1 and <= 12)
+                return parsed;
+        }
+
+        return null;
+    }
 
     private static TimeSpan? ParseTime(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
             return null;
 
-        // "6.30pm" -> "6:30pm", "7pm" -> "7:00pm"
-        var text = raw.Trim().Replace('：', ':');
-        text = Regex.Replace(text, @"^(\d{1,2})\.(\d{2})", "$1:$2");
-        text = Regex.Replace(text, @"^(\d{1,2})\s*([AaPp]\.?\s*[Mm]?\.?)$", "$1:00$2");
+        var text = raw.Trim()
+            .Replace('：', ':')
+            .Replace('．', '.')
+            .Replace('。', '.');
+        text = Regex.Replace(text, @"\s+", " ").Trim();
 
-        var amPm = Regex.Match(text, @"^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp])\.?\s*[Mm]?\.?$");
+        if (IsOffCell(text) || IsAsteriskCell(text))
+            return null;
+
+        var stamped = ParseClockStamp(text);
+        if (stamped.Time.HasValue)
+            return stamped.Time;
+
+        text = Regex.Replace(text, @"(?<=\d)[oO](?=\d|$)|(?<=^|[:\s.\-])[oO](?=\d)", "0");
+
+        var amPm = Regex.Match(text, @"^(\d{1,2})[:.\s\-]+(\d{2})(?::\d{2})?\s*([AaPp])\.?\s*[Mm]?\.?$");
         if (amPm.Success)
         {
             var hour = int.Parse(amPm.Groups[1].Value, CultureInfo.InvariantCulture);
@@ -453,7 +1230,29 @@ public class GeminiRosterVisionService
             var isPm = amPm.Groups[3].Value.StartsWith("P", StringComparison.OrdinalIgnoreCase);
             if (isPm && hour < 12) hour += 12;
             if (!isPm && hour == 12) hour = 0;
-            return new TimeSpan(hour, minute, 0);
+            if (hour is >= 0 and < 24 && minute is >= 0 and < 60)
+                return new TimeSpan(hour, minute, 0);
+        }
+
+        var loose = Regex.Match(text, @"^(\d{1,2})[:.\s\-]+(\d{2})$");
+        if (loose.Success)
+        {
+            var hour = int.Parse(loose.Groups[1].Value, CultureInfo.InvariantCulture);
+            var minute = int.Parse(loose.Groups[2].Value, CultureInfo.InvariantCulture);
+            if (hour is >= 0 and < 24 && minute is >= 0 and < 60)
+                return new TimeSpan(hour, minute, 0);
+        }
+
+        var compact = Regex.Match(text, @"^(\d{3,4})$");
+        if (compact.Success)
+        {
+            var digits = compact.Groups[1].Value;
+            var hour = digits.Length == 3
+                ? int.Parse(digits[..1], CultureInfo.InvariantCulture)
+                : int.Parse(digits[..2], CultureInfo.InvariantCulture);
+            var minute = int.Parse(digits[^2..], CultureInfo.InvariantCulture);
+            if (hour is >= 0 and < 24 && minute is >= 0 and < 60)
+                return new TimeSpan(hour, minute, 0);
         }
 
         if (TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var ts))
@@ -462,7 +1261,8 @@ public class GeminiRosterVisionService
         var parts = text.Split(':');
         if (parts.Length >= 2 &&
             int.TryParse(parts[0], out var h) &&
-            int.TryParse(parts[1], out var m))
+            int.TryParse(parts[1], out var m) &&
+            h is >= 0 and < 24 && m is >= 0 and < 60)
         {
             return new TimeSpan(h, m, 0);
         }
@@ -485,4 +1285,43 @@ public class GeminiRosterVisionService
 
     private static string NormalizeName(string value) =>
         Regex.Replace(value.Trim(), @"\s+", string.Empty);
+
+    private static bool TryParseRosterDate(string? raw, out DateTime date)
+    {
+        date = default;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+
+        raw = raw.Trim();
+        string[] formats =
+        [
+            "yyyy-MM-dd",
+            "d-MMM-yy",
+            "dd-MMM-yy",
+            "d-MMM-yyyy",
+            "dd-MMM-yyyy",
+            "d-MMMM-yy",
+            "dd-MMMM-yyyy",
+            "d MMM yy",
+            "dd MMM yy",
+            "d MMM yyyy",
+            "dd MMM yyyy",
+            "d MMMM yy",
+            "d MMMM yyyy",
+            "dd/MM/yyyy",
+            "dd/MM/yy",
+            "yyyy/MM/dd",
+            "d/M/yyyy",
+            "d/M/yy",
+            "M/d/yyyy"
+        ];
+
+        if (DateTime.TryParseExact(raw, formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+            return true;
+
+        if (DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+            return true;
+
+        return false;
+    }
 }

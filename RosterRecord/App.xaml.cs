@@ -1,3 +1,4 @@
+using Plugin.LocalNotification;
 using RosterRecord.Data;
 using RosterRecord.Services;
 
@@ -10,6 +11,7 @@ public partial class App : Application
     private readonly LocalizationService _localization;
     private readonly IServiceProvider _services;
     private bool _remindersBootstrapped;
+    private bool _telegramHooked;
 
     public App(
         SettingsRepository settingsRepository,
@@ -22,6 +24,7 @@ public partial class App : Application
         _localization = localization;
         _services = services;
         InitializeComponent();
+        HookTelegramOnNotificationReceived();
         _ = LoadDisplaySettingsAsync();
     }
 
@@ -32,6 +35,50 @@ public partial class App : Application
         _localization.SetLanguage(settings.Language);
     }
 
+    private void HookTelegramOnNotificationReceived()
+    {
+        if (_telegramHooked)
+            return;
+
+        _telegramHooked = true;
+        LocalNotificationCenter.Current.NotificationReceived += async e =>
+        {
+            try
+            {
+                var settings = await _settingsRepository.GetAsync();
+                if (!settings.TelegramReminderEnabled ||
+                    settings.TelegramBots is not { Count: > 0 })
+                    return;
+
+                var title = e.Request?.Title ?? _localization.T("reminder_title");
+                var body = e.Request?.Description ?? string.Empty;
+                var telegram = _services.GetRequiredService<TelegramNotificationService>();
+                await telegram.SendReminderAsync(title, body, settings.TelegramBots);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Telegram on notification failed: {ex}");
+            }
+        };
+    }
+
+    private async Task BootstrapRemindersAsync()
+    {
+        try
+        {
+            var settings = await _settingsRepository.GetAsync();
+            if (settings.ReminderEnabled)
+                await ShiftReminderService.RequestPermissionIfNeededAsync();
+
+            var reminderService = _services.GetRequiredService<ShiftReminderService>();
+            await reminderService.RescheduleAllAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Reminder bootstrap failed: {ex}");
+        }
+    }
+
     protected override Window CreateWindow(IActivationState? activationState)
     {
         var shell = _services.GetRequiredService<AppShell>();
@@ -39,19 +86,14 @@ public partial class App : Application
         {
             Title = _localization.T("app_title")
         };
-        window.Activated += async (_, _) =>
+        window.Activated += (_, _) =>
         {
             if (_remindersBootstrapped)
                 return;
 
             _remindersBootstrapped = true;
             window.Title = _localization.T("app_title");
-            var settings = await _settingsRepository.GetAsync();
-            if (settings.ReminderEnabled)
-                await ShiftReminderService.RequestPermissionIfNeededAsync();
-
-            var reminderService = _services.GetRequiredService<ShiftReminderService>();
-            await reminderService.RescheduleAllAsync();
+            _ = BootstrapRemindersAsync();
         };
         return window;
     }

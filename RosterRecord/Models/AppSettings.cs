@@ -37,6 +37,7 @@ public class AppSettings
 
     public bool ReminderEnabled { get; set; } = true;
 
+    /// <summary>Also push to configured Telegram bots when a local reminder fires.</summary>
     public bool TelegramReminderEnabled { get; set; }
 
     public List<TelegramBotConfig> TelegramBots { get; set; } = [];
@@ -57,6 +58,9 @@ public class AppSettings
     public string? CurrentEmployeeName { get; set; }
     public string? GeminiApiKey { get; set; }
 
-    /// <summary>Gemini model id for roster vision, e.g. gemini-3.1-flash-lite.</summary>
-    public string GeminiModel { get; set; } = "gemini-3.1-flash-lite";
+    /// <summary>Preferred Gemini vision model id, e.g. gemini-3.1-flash-lite.</summary>
+    public string GeminiModelId { get; set; } = "gemini-3.1-flash-lite";
+
+    /// <summary>每周开始日；厨房班表固定周五（周五至周四为一周）。</summary>
+    public DayOfWeek WeekStartDay { get; set; } = DayOfWeek.Friday;
 }

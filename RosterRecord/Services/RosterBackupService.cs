@@ -9,9 +9,11 @@ namespace RosterRecord.Services;
 public class RosterBackupService
 {
     public const int CurrentFormatVersion = 1;
+    public const int MaxAutoBackups = 10;
     public const string ManifestEntry = "manifest.json";
     public const string SettingsEntry = "settings.json";
     public const string DatabaseEntry = "database.db3";
+    public const string AutoBackupFilePrefix = "auto_";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -33,12 +35,51 @@ public class RosterBackupService
         _shiftRepository = shiftRepository;
     }
 
-    public const int MaxAutoBackups = 10;
-    public const string AutoBackupFolderName = "AutoBackups";
-    public const string AutoBackupFilePrefix = "AutoBackup_";
-
     public static string AutoBackupDirectory =>
-        Path.Combine(FileSystem.AppDataDirectory, AutoBackupFolderName);
+        Path.Combine(FileSystem.AppDataDirectory, "auto-backups");
+
+    /// <summary>
+    /// Writes a local auto backup before roster/punch saves, keeping only the newest <see cref="MaxAutoBackups"/>.
+    /// </summary>
+    public async Task CreateAutoBackupAsync(CancellationToken cancellationToken = default)
+    {
+        Directory.CreateDirectory(AutoBackupDirectory);
+        var path = Path.Combine(
+            AutoBackupDirectory,
+            $"{AutoBackupFilePrefix}{DateTime.Now:yyyyMMdd_HHmmss}.roster");
+
+        await using (var stream = File.Create(path))
+        {
+            await ExportAsync(stream, cancellationToken);
+        }
+
+        TrimAutoBackups();
+    }
+
+    public static void TrimAutoBackups()
+    {
+        if (!Directory.Exists(AutoBackupDirectory))
+            return;
+
+        var files = Directory.GetFiles(AutoBackupDirectory, $"{AutoBackupFilePrefix}*.roster")
+            .Select(f => new FileInfo(f))
+            .OrderByDescending(f => f.LastWriteTimeUtc)
+            .ThenByDescending(f => f.Name)
+            .Skip(MaxAutoBackups)
+            .ToList();
+
+        foreach (var file in files)
+        {
+            try
+            {
+                file.Delete();
+            }
+            catch
+            {
+                // Ignore delete races / locks on old auto backups.
+            }
+        }
+    }
 
     public async Task ExportAsync(Stream output, CancellationToken cancellationToken = default)
     {
@@ -62,51 +103,6 @@ public class RosterBackupService
         await using (var dbStream = File.OpenRead(Constants.DatabaseFilePath))
         {
             await dbStream.CopyToAsync(entryStream, cancellationToken);
-        }
-    }
-
-    /// <summary>
-    /// Same package as manual export, written under AppData/AutoBackups.
-    /// Keeps only the newest <see cref="MaxAutoBackups"/> files.
-    /// </summary>
-    public async Task<string> CreateAutoBackupAsync(CancellationToken cancellationToken = default)
-    {
-        Directory.CreateDirectory(AutoBackupDirectory);
-        var path = Path.Combine(AutoBackupDirectory, CreateAutoBackupFileName());
-
-        await using (var stream = File.Create(path))
-        {
-            await ExportAsync(stream, cancellationToken);
-        }
-
-        PruneAutoBackups(MaxAutoBackups);
-        return path;
-    }
-
-    public static string CreateAutoBackupFileName() =>
-        $"{AutoBackupFilePrefix}{DateTime.Now:yyyyMMdd_HHmmss}.roster";
-
-    public static void PruneAutoBackups(int keepNewest)
-    {
-        if (keepNewest < 1 || !Directory.Exists(AutoBackupDirectory))
-            return;
-
-        var files = Directory.GetFiles(AutoBackupDirectory, $"{AutoBackupFilePrefix}*.roster")
-            .Select(f => new FileInfo(f))
-            .OrderByDescending(f => f.LastWriteTimeUtc)
-            .ThenByDescending(f => f.Name, StringComparer.Ordinal)
-            .ToList();
-
-        foreach (var stale in files.Skip(keepNewest))
-        {
-            try
-            {
-                stale.Delete();
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"Auto-backup prune failed ({stale.FullName}): {ex}");
-            }
         }
     }
 

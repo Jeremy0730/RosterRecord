@@ -3,18 +3,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
              xmlns:models="clr-namespace:RosterRecord.Models"
-             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
              x:Class="RosterRecord.Pages.MainPage"
              x:Name="HomeRoot"
              x:DataType="pageModels:MainPageModel"
              Title="{Binding PageTitle}">
 
-    <ContentPage.Behaviors>
-        <toolkit:EventToCommandBehavior EventName="Appearing" Command="{Binding AppearingCommand}" />
-    </ContentPage.Behaviors>
-
     <ScrollView>
-        <VerticalStackLayout Padding="{StaticResource LayoutPadding}" Spacing="20">
+        <VerticalStackLayout Padding="{StaticResource LayoutPadding}" Spacing="16">
             <Label Text="{Binding Today}" Style="{StaticResource Title2}" />
 
             <Border StrokeShape="RoundRectangle 12" Padding="16" BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#2A2A2A}">
@@ -28,11 +23,16 @@
             </Border>
 
             <Label Text="{Binding UpcomingTitle}" Style="{StaticResource Title3}" />
-            <CollectionView ItemsSource="{Binding UpcomingShifts}" EmptyView="{Binding UpcomingTitle}">
-                <CollectionView.ItemTemplate>
+
+            <Label Text="{Binding NoEmployeeText}"
+                   IsVisible="{Binding HasUpcomingShifts, Converter={StaticResource InvertedBoolConverter}}"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
+            <VerticalStackLayout BindableLayout.ItemsSource="{Binding UpcomingShifts}"
+                                 Spacing="8">
+                <BindableLayout.ItemTemplate>
                     <DataTemplate x:DataType="models:Shift">
-                        <SwipeView Margin="0,0,0,8">
-                            <!-- 右滑：删除 -->
+                        <SwipeView>
                             <SwipeView.LeftItems>
                                 <SwipeItems>
                                     <SwipeItem Text="{Binding Source={x:Reference HomeRoot}, Path=BindingContext.DeleteLabel}"
@@ -41,7 +41,6 @@
                                                CommandParameter="{Binding .}" />
                                 </SwipeItems>
                             </SwipeView.LeftItems>
-                            <!-- 左滑：编辑 -->
                             <SwipeView.RightItems>
                                 <SwipeItems>
                                     <SwipeItem Text="{Binding Source={x:Reference HomeRoot}, Path=BindingContext.EditLabel}"
@@ -69,6 +68,11 @@
                                         <Label Text="{Binding TimeRange}"
                                                HorizontalTextAlignment="End"
                                                TextColor="{Binding PrimaryTextColor}" />
+                                        <Label Text="{Binding HoursDisplay}"
+                                               FontSize="12"
+                                               IsVisible="{Binding HasHoursDisplay}"
+                                               HorizontalTextAlignment="End"
+                                               TextColor="{Binding PrimaryTextColor}" />
                                         <Label Text="{Binding BreakDisplay}"
                                                FontSize="12"
                                                IsVisible="{Binding HasBreak}"
@@ -79,8 +83,8 @@
                             </Border>
                         </SwipeView>
                     </DataTemplate>
-                </CollectionView.ItemTemplate>
-            </CollectionView>
+                </BindableLayout.ItemTemplate>
+            </VerticalStackLayout>
 
             <Button Text="{Binding AddShiftLabel}"
                     Command="{Binding AddShiftCommand}"

@@ -53,6 +53,10 @@ public class AppFormatService
     public string FormatTimeRange(TimeSpan start, TimeSpan end) =>
         $"{FormatTime(start)} - {FormatTime(end)}";
 
+    public string FormatWorkedHours(TimeSpan duration) => WorkDuration.Format(duration);
+
+    public string FormatWorkedHours(double hours) => WorkDuration.FormatHours(hours);
+
     public string FormatWeekday(DateTime date)
     {
         var culture = _settings.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
@@ -65,13 +69,30 @@ public class AppFormatService
     {
         shift.WeekdayLabel = FormatWeekday(shift.Date);
         shift.DayLabel = $"{shift.WeekdayLabel} · {FormatDate(shift.Date)}";
-        shift.TimeRange = FormatTimeRange(shift.StartTime, shift.EndTime);
+        var zh = _settings.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+        if (shift.EndTime.HasValue)
+        {
+            var range = FormatTimeRange(shift.StartTime, shift.EndTime.Value);
+            shift.TimeRange = shift.IsEndEstimated
+                ? (zh ? $"{range} · 估" : $"{range} · est.")
+                : range;
+        }
+        else
+        {
+            shift.TimeRange = zh
+                ? $"{FormatTime(shift.StartTime)} (待更新)"
+                : $"{FormatTime(shift.StartTime)} (TBD)";
+        }
+
+        var paid = ShiftPayCalculator.GetPaidDuration(shift, _settings.UnpaidBreakRules);
+        shift.HoursDisplay = paid > TimeSpan.Zero
+            ? (zh ? $"工时 {FormatWorkedHours(paid)}" : $"{FormatWorkedHours(paid)} hrs")
+            : string.Empty;
         shift.IsPast = shift.Date.Date < DateTime.Today;
 
         var breakMinutes = UnpaidBreakRule.GetMatchedBreakMinutes(shift.Hours, _settings.UnpaidBreakRules);
         if (breakMinutes > 0)
         {
-            var zh = _settings.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
             shift.BreakDisplay = zh
                 ? $"休息 {breakMinutes} 分钟"
                 : $"Break {breakMinutes} min";
