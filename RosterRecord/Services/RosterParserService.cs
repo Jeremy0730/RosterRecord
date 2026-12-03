@@ -123,7 +123,7 @@ public class RosterParserService
             .Select(g => g.First())
             .ToList();
 
-    private static List<ParsedRosterEntry> OrderByWeek(IEnumerable<ParsedRosterEntry> entries, DayOfWeek weekStartDay = DayOfWeek.Friday) =>
+    private static List<ParsedRosterEntry> OrderByWeek(IEnumerable<ParsedRosterEntry> entries, DayOfWeek weekStartDay = WeekConfig.StartDay) =>
         entries
             .OrderBy(e => e.WeekNumber)
             .ThenBy(e => ((int)e.DayOfWeek - (int)weekStartDay + 7) % 7)
@@ -134,7 +134,7 @@ public class RosterParserService
         IEnumerable<ParsedRosterEntry> entries,
         Employee employee,
         DateTime weekStart,
-        DayOfWeek weekStartDay = DayOfWeek.Friday)
+        DayOfWeek weekStartDay = WeekConfig.StartDay)
     {
         var shifts = new List<Shift>();
 
@@ -165,7 +165,7 @@ public class RosterParserService
         return shifts;
     }
 
-    public static DateTime GetWeekStart(DateTime reference, bool nextWeek, DayOfWeek weekStartDay = DayOfWeek.Friday)
+    public static DateTime GetWeekStart(DateTime reference, bool nextWeek, DayOfWeek weekStartDay = WeekConfig.StartDay)
     {
         var date = reference.Date;
         if (nextWeek)
@@ -755,7 +755,7 @@ public class RosterParserService
         return null;
     }
 
-    private static DateTime GetDateForDay(DateTime weekStart, DayOfWeek day, DayOfWeek weekStartDay = DayOfWeek.Friday)
+    private static DateTime GetDateForDay(DateTime weekStart, DayOfWeek day, DayOfWeek weekStartDay = WeekConfig.StartDay)
     {
         var monday = weekStart.Date;
         var offset = ((int)day - (int)weekStartDay + 7) % 7;

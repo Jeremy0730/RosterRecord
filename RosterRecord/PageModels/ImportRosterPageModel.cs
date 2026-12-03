@@ -175,13 +175,13 @@ public partial class ImportRosterPageModel : ObservableObject
             await _employeeRepository.MergeDuplicateFirstNamesAsync();
 
             _suppressDateAlignment = true;
-            SelectedDayOfWeekOption = DayOfWeekOptions.FirstOrDefault(o => o.Day == DayOfWeek.Friday)
+            SelectedDayOfWeekOption = DayOfWeekOptions.FirstOrDefault(o => o.Day == WeekConfig.StartDay)
                                       ?? DayOfWeekOptions.FirstOrDefault();
             // Keep the in-progress import week. Resetting to "this week" while roster/punch
             // data is still in memory caused Save to DeleteWeek the wrong week and leave
             // last week's estimated times on the calendar.
             if (_allShifts.Count == 0 && _punchRecords.Count == 0)
-                SelectedDate = AlignDateToDayOfWeek(DateTime.Today, DayOfWeek.Friday);
+                SelectedDate = AlignDateToDayOfWeek(DateTime.Today, WeekConfig.StartDay);
             _suppressDateAlignment = false;
             UpdateDetectedPeriodText();
         }
@@ -322,11 +322,11 @@ public partial class ImportRosterPageModel : ObservableObject
             HasEmployees = EmployeeNames.Count > 0;
             HasMultipleWeeks = result.HasTwoWeeks || _allShifts.Any(s => s.WeekNumber > 1);
 
-            // Auto-detect start date from roster header / entries; kitchen week starts Friday.
+            // Auto-detect start date from roster header / entries; week starts on WeekConfig.StartDay (Monday).
             if (result.Week1StartDate.HasValue)
             {
                 _suppressDateAlignment = true;
-                SelectedDate = AlignDateToDayOfWeek(result.Week1StartDate.Value, DayOfWeek.Friday);
+                SelectedDate = AlignDateToDayOfWeek(result.Week1StartDate.Value, WeekConfig.StartDay);
                 _suppressDateAlignment = false;
                 HasDetectedDate = true;
             }
@@ -334,13 +334,13 @@ public partial class ImportRosterPageModel : ObservableObject
             {
                 var minDate = _allShifts.Where(s => s.SpecificDate.HasValue).Min(s => s.SpecificDate!.Value);
                 _suppressDateAlignment = true;
-                SelectedDate = AlignDateToDayOfWeek(minDate, DayOfWeek.Friday);
+                SelectedDate = AlignDateToDayOfWeek(minDate, WeekConfig.StartDay);
                 _suppressDateAlignment = false;
                 HasDetectedDate = true;
             }
             else
             {
-                SelectedDate = AlignDateToDayOfWeek(SelectedDate, DayOfWeek.Friday);
+                SelectedDate = AlignDateToDayOfWeek(SelectedDate, WeekConfig.StartDay);
                 HasDetectedDate = false;
             }
 
@@ -426,7 +426,7 @@ public partial class ImportRosterPageModel : ObservableObject
             if (!hasRoster && punchWeek.HasValue)
             {
                 _suppressDateAlignment = true;
-                SelectedDate = AlignDateToDayOfWeek(punchWeek.Value, DayOfWeek.Friday);
+                SelectedDate = AlignDateToDayOfWeek(punchWeek.Value, WeekConfig.StartDay);
                 _suppressDateAlignment = false;
                 HasDetectedDate = true;
                 UpdateDetectedPeriodText();
@@ -501,7 +501,7 @@ public partial class ImportRosterPageModel : ObservableObject
         var matched = 0;
         if (_punchRecords.Count > 0)
         {
-            var startDay = DayOfWeek.Friday;
+            var startDay = WeekConfig.StartDay;
             var week1Start = AlignDateToDayOfWeek(SelectedDate, startDay);
             var periodStart = _punchRecords.FirstOrDefault(p => p.PeriodStart.HasValue)?.PeriodStart;
             var hasRealRoster = _allShifts.Any(s => !s.IsOff && !s.IsPunchCreated);
@@ -673,7 +673,7 @@ public partial class ImportRosterPageModel : ObservableObject
         else if (SelectedWeekScope == _loc.T("import_week_scope_w2"))
             weekFilter = 2;
 
-            const DayOfWeek startDay = DayOfWeek.Friday;
+            const DayOfWeek startDay = WeekConfig.StartDay;
             ParsedEntries = _geminiService.FilterForEmployee(_allShifts, SelectedEmployee, weekFilter, startDay);
     }
 
@@ -702,7 +702,7 @@ public partial class ImportRosterPageModel : ObservableObject
             IsBusy = true;
             await TryAutoBackupAsync();
             var settings = await _settingsRepository.GetAsync();
-            var startDay = DayOfWeek.Friday;
+            var startDay = WeekConfig.StartDay;
 
             // Determine which weeks to save
             var saveWeek1 = true;
@@ -806,7 +806,7 @@ public partial class ImportRosterPageModel : ObservableObject
             }
 
             settings = await _settingsRepository.GetAsync();
-            settings.WeekStartDay = DayOfWeek.Friday;
+            settings.WeekStartDay = WeekConfig.StartDay;
             if (!string.IsNullOrWhiteSpace(SelectedEmployee) &&
                 resolvedEmployees.Any(e => EmployeeNameMatching.Matches(e.Name, SelectedEmployee)))
             {

@@ -972,7 +972,7 @@ public partial class SettingsPageModel : ObservableObject
                 GeminiModelId = string.IsNullOrWhiteSpace(SelectedGeminiModel)
                     ? GeminiRosterVisionService.DefaultModelId
                     : SelectedGeminiModel.Trim(),
-                WeekStartDay = DayOfWeek.Friday
+                WeekStartDay = WeekConfig.StartDay
             };
 
             await _settingsRepository.SaveAsync(settings);

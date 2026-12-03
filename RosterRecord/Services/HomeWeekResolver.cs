@@ -12,7 +12,7 @@ public static class HomeWeekResolver
         DateTime now,
         IReadOnlyList<Shift> thisWeekShifts,
         bool nextWeekHasShifts,
-        DayOfWeek weekStartDay = DayOfWeek.Friday)
+        DayOfWeek weekStartDay = WeekConfig.StartDay)
     {
         var thisWeekStart = RosterParserService.GetWeekStart(now, false, weekStartDay);
         if (nextWeekHasShifts && !HasRemainingShifts(thisWeekShifts, now))

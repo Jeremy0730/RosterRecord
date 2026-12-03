@@ -375,7 +375,7 @@ public class GeminiRosterVisionService
         IEnumerable<ParsedRosterEntry> shifts,
         string employeeName,
         int? weekFilter = null,
-        DayOfWeek weekStartDay = DayOfWeek.Friday)
+        DayOfWeek weekStartDay = WeekConfig.StartDay)
     {
         var filtered = shifts
             .Where(s =>
@@ -605,7 +605,7 @@ public class GeminiRosterVisionService
         DateTime? week2StartDate,
         DayOfWeek? detectedStartDay)
     {
-        var startDay = detectedStartDay ?? DayOfWeek.Friday;
+        var startDay = detectedStartDay ?? WeekConfig.StartDay;
         var days = Enumerable.Range(0, 7)
             .Select(i => (DayOfWeek)(((int)startDay + i) % 7))
             .ToArray();

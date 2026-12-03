@@ -128,7 +128,7 @@ public class PunchRecordService
     public async Task<PunchApplyResult> ApplyToSavedShiftsAsync(
         IReadOnlyList<ParsedPunchRecord> punches,
         string? fallbackEmployeeName = null,
-        DayOfWeek weekStartDay = DayOfWeek.Friday,
+        DayOfWeek weekStartDay = WeekConfig.StartDay,
         decimal defaultHourlyWage = 0)
     {
         var employees = await _employeeRepository.ListAsync();
@@ -594,7 +594,7 @@ public class PunchRecordService
     public static DateTime? ResolvePunchDate(
         ParsedPunchRecord punch,
         DateTime hintStart,
-        DayOfWeek weekStartDay = DayOfWeek.Friday)
+        DayOfWeek weekStartDay = WeekConfig.StartDay)
     {
         if (punch.PeriodStart.HasValue && punch.Weekday.HasValue)
         {

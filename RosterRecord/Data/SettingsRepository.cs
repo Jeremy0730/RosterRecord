@@ -54,7 +54,7 @@ public class SettingsRepository
             CurrentEmployeeName = Preferences.Default.Get(CurrentEmployeeKey, string.Empty),
             GeminiApiKey = Preferences.Default.Get(GeminiApiKeyKey, string.Empty),
             GeminiModelId = Preferences.Default.Get(GeminiModelIdKey, "gemini-3.1-flash-lite"),
-            WeekStartDay = DayOfWeek.Friday
+            WeekStartDay = WeekConfig.StartDay
         };
 
         if (string.IsNullOrWhiteSpace(settings.CurrentEmployeeName))
@@ -78,7 +78,7 @@ public class SettingsRepository
         if (string.IsNullOrWhiteSpace(settings.HolidayRegionCode))
             settings.HolidayRegionCode = "AU-NT";
 
-        settings.WeekStartDay = DayOfWeek.Friday;
+        settings.WeekStartDay = WeekConfig.StartDay;
 
         // Drop Reminder Server prefs left from the intermediate build.
         Preferences.Default.Remove("reminder_server_enabled");
