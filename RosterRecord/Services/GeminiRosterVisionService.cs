@@ -18,15 +18,6 @@ public class GeminiRosterResult
     public bool HasTwoWeeks { get; set; }
 }
 
-public class GeminiPunchResult
-{
-    public List<string> EmployeeNames { get; set; } = [];
-    public List<ParsedPunchRecord> Records { get; set; } = [];
-    public string RawText { get; set; } = string.Empty;
-    public DateTime? CardWeekStart { get; set; }
-    public DateTime? CardWeekEnd { get; set; }
-}
-
 public class GeminiRosterVisionService
 {
     public const string DefaultModelId = "gemini-3.1-flash-lite";
@@ -174,77 +165,6 @@ public class GeminiRosterVisionService
             Week2StartDate = parsed.Week2StartDate,
             HasTwoWeeks = parsed.HasTwoWeeks
         };
-    }
-
-    public async Task<GeminiPunchResult> RecognizePunchAsync(
-        byte[] imageBytes,
-        string apiKey,
-        string? preferredModel = null,
-        CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(apiKey))
-            throw new InvalidOperationException("请先在设置中填写 Gemini API Key。");
-
-        if (imageBytes.Length == 0)
-            throw new InvalidOperationException("图片为空，请重新选择打卡截图。");
-
-        var prompt = """
-            You are reading a PHOTO of a paper kitchen TIME CARD (Acroprint-style), often in a wall rack or held in a hand.
-            The photo may crop the top or the punch table. Read EVERYTHING that is visible.
-
-            CARD HEADER (often handwritten at the TOP — many photos crop this, look carefully):
-            - Employee name: FIRST NAME ONLY (one word). "Steven May" → "Steven", "Alisa AI" → "Alisa". Drop last names/suffixes.
-            - Pay-week DATE RANGE, e.g. "18 Sep - 24 Sep 26", "25 Sep - 01 Oct 26", "18-Sep-26 to 24-Sep-26".
-              Year '26' = 2026. This range is the ONLY reliable calendar for the card.
-            - Department such as Dining. Ignore it for punches.
-            - Printed 3-digit card/slot numbers (045, 049, 050, 051) are NOT dates.
-
-            HOW TO DATE EACH ROW:
-            Date = the unique day inside cardWeekStart..cardWeekEnd whose weekday matches the stamp.
-            Weeks usually run Monday→Sunday (e.g. 21 Sep Mon through 27 Sep Sun). Always trust the printed range over this hint.
-            Fr=Friday, Sa=Saturday, Su=Sunday, Mo=Monday, Tu=Tuesday, We=Wednesday, Th=Thursday.
-            Example: range 21 Sep 2026 – 27 Sep 2026, stamp "Fr 10:43A" → 2026-09-25.
-
-            MACHINE STAMPS (jammed, no spaces):
-            IN: "09Fr10:43A", "Fr10:43A", "Sa5:55P", "Tu10:41A", "We10:42A", "We5:42P"
-            OUT: "Fr 2:45P", "Fr10:00P", "Sa 9:34P", "Tu 2:07P", "We 2:06P", "We 9:08P"
-            A=AM, P=PM → 24-hour: 10:43A=10:43, 2:45P=14:45, 5:55P=17:55, 10:00P=22:00.
-            The leading "09" in "09Fr10:43A" is NOT the 9th of the month and is NOT used for dating. Ignore it.
-
-            TABLE: START/IN, STOP/OUT, WORKED HOURS, ACCUMULATED TOTAL, COMMENTS.
-            WORKED HOURS / TOTAL such as 4:02, 3:39, 7:41, 17:57 are durations in h:mm
-            (4 hours 2 minutes), NEVER clock times and NEVER decimal hours like 4.02.
-            Ignore Overtime, tax boxes, Gross, Net.
-
-            HANDWRITING: red/pen IN such as "6.00" = 18:00 when OUT is a P time. Red "4.00" under hours is duration.
-
-            Each row is one shift. Same weekday twice = lunch AM then dinner PM.
-            Extra / last-minute shifts still go in the JSON — they are real work.
-
-            Return ONLY JSON:
-            {
-              "employees": ["Steven"],
-              "cardWeekStart": "2026-09-21",
-              "cardWeekEnd": "2026-09-27",
-              "records": [
-                {
-                  "employeeName": "Steven",
-                  "weekday": "Friday",
-                  "date": "2026-09-25",
-                  "shiftType": "AM",
-                  "clockIn": "10:43",
-                  "clockOut": "14:45"
-                }
-              ]
-            }
-            Sample values are FORMAT only. Read the photo. Skip blank rows.
-            Always output weekday. Output date when the header range is visible; otherwise weekday still required.
-            """;
-
-        var rawModelText = await GenerateJsonFromImageAsync(prompt, imageBytes, apiKey, preferredModel, ct);
-        var parsed = ParsePunchJson(rawModelText);
-        parsed.RawText = rawModelText;
-        return parsed;
     }
 
     private async Task<string> GenerateJsonFromImageAsync(
@@ -529,8 +449,7 @@ public class GeminiRosterVisionService
                     WeekNumber = weekNumber,
                     ShiftType = shiftType,
                     SpecificDate = specificDate,
-                    IsEndEstimated = !endFromRoster,
-                    IsClockAdjusted = false
+                    IsEndEstimated = !endFromRoster
                 });
 
                 if (!employees.Any(e => NamesEqual(e, employeeName)))
@@ -673,8 +592,7 @@ public class GeminiRosterVisionService
                 WeekNumber = weekNumber,
                 ShiftType = shiftType,
                 SpecificDate = i < dates.Length ? dates[i] : null,
-                IsEndEstimated = true,
-                IsClockAdjusted = false
+                IsEndEstimated = true
             });
         }
     }
@@ -822,170 +740,6 @@ public class GeminiRosterVisionService
     private static bool NamesEqual(string? left, string? right) =>
         EmployeeNameMatching.Matches(left, right);
 
-    private static GeminiPunchResult ParsePunchJson(string rawModelText)
-    {
-        var json = UnwrapJson(rawModelText);
-        using var doc = JsonDocument.Parse(json);
-        var root = doc.RootElement;
-
-        var employees = new List<string>();
-        if (root.TryGetProperty("employees", out var employeesEl) && employeesEl.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in employeesEl.EnumerateArray())
-            {
-                var name = EmployeeNameMatching.NormalizeRecognizedName(item.GetString());
-                if (!string.IsNullOrWhiteSpace(name))
-                    employees.Add(name);
-            }
-        }
-
-        var records = new List<ParsedPunchRecord>();
-        int? cardMonth = ReadOptionalMonth(root, "cardMonth", "month");
-        var cardWeekStart = ReadDateProperty(root, "cardWeekStart", "weekStart", "periodStart", "startDate");
-        var cardWeekEnd = ReadDateProperty(root, "cardWeekEnd", "weekEnd", "periodEnd", "endDate");
-        if ((!cardWeekStart.HasValue || !cardWeekEnd.HasValue) &&
-            TryExtractPeriodFromText(rawModelText, out var extractedStart, out var extractedEnd))
-        {
-            cardWeekStart ??= extractedStart;
-            cardWeekEnd ??= extractedEnd;
-        }
-
-        if (cardWeekStart.HasValue && !cardWeekEnd.HasValue)
-            cardWeekEnd = cardWeekStart.Value.AddDays(6);
-        if (cardWeekEnd.HasValue && !cardWeekStart.HasValue)
-            cardWeekStart = cardWeekEnd.Value.AddDays(-6);
-
-        if (root.TryGetProperty("records", out var recordsEl) && recordsEl.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in recordsEl.EnumerateArray())
-            {
-                var name = GetString(item, "employeeName", "employee", "name") ?? string.Empty;
-                var dateRaw = GetString(item, "date", "workDate", "shiftDate");
-                var clockInRaw = GetString(item, "clockIn", "clock_in", "in", "start", "startTime");
-                var clockOutRaw = GetString(item, "clockOut", "clock_out", "out", "end", "endTime");
-                var shiftType = GetString(item, "shiftType", "type", "period") ?? string.Empty;
-                var weekdayRaw = GetString(item, "weekday", "dayOfWeek", "day");
-
-                var stampIn = ParseClockStamp(clockInRaw);
-                var stampOut = ParseClockStamp(clockOutRaw);
-
-                int? month = ReadOptionalMonth(item, "month", "monthNumber")
-                             ?? stampIn.MonthNumber
-                             ?? stampOut.MonthNumber
-                             ?? cardMonth;
-                cardMonth ??= month;
-
-                DayOfWeek? weekday = null;
-                if (!string.IsNullOrWhiteSpace(weekdayRaw) && TryParseDay(weekdayRaw, out var parsedDay))
-                    weekday = parsedDay;
-                weekday ??= stampIn.Weekday ?? stampOut.Weekday;
-
-                DateTime date = default;
-                var hasDate = !string.IsNullOrWhiteSpace(dateRaw) && TryParseRosterDate(dateRaw, out date);
-                if (hasDate && month is >= 1 and <= 12 && !cardWeekStart.HasValue)
-                {
-                    // Reject dates invented from the stamp prefix as a day-of-month (09Fr → 2026-10-09).
-                    if (date.Day == month.Value && date.Month != month.Value)
-                        hasDate = false;
-                    else if (date.Month != month.Value)
-                        hasDate = false;
-                }
-
-                if (weekday.HasValue && cardWeekStart.HasValue)
-                {
-                    var fromPeriod = PunchRecordService.DateInPeriod(
-                        cardWeekStart.Value,
-                        cardWeekEnd ?? cardWeekStart.Value.AddDays(6),
-                        weekday.Value);
-                    if (fromPeriod.HasValue)
-                    {
-                        date = fromPeriod.Value;
-                        hasDate = true;
-                    }
-                }
-                else if (hasDate && weekday.HasValue && date.DayOfWeek != weekday.Value)
-                {
-                    hasDate = false;
-                }
-
-                var isPm = shiftType.Equals("PM", StringComparison.OrdinalIgnoreCase)
-                           || stampIn.IsPm == true
-                           || stampOut.IsPm == true;
-
-                var isAm = shiftType.Equals("AM", StringComparison.OrdinalIgnoreCase)
-                           || stampIn.IsPm == false;
-
-                var clockIn = stampIn.Time ?? ParseTime(clockInRaw);
-                var clockOut = stampOut.Time ?? ParseTime(clockOutRaw);
-                if (clockOut is null)
-                    continue;
-
-                weekday ??= stampIn.Weekday ?? stampOut.Weekday;
-                if (!hasDate && weekday is null)
-                    continue;
-
-                if (clockIn is not null && clockOut.Value.Hours >= 20 && clockIn.Value.Hours is >= 5 and <= 8)
-                {
-                    isPm = true;
-                    shiftType = "PM";
-                    clockIn = clockIn.Value.Hours < 12
-                        ? clockIn.Value.Add(TimeSpan.FromHours(12))
-                        : clockIn;
-                }
-
-                if (isPm && clockIn is not null && clockIn.Value.Hours < 12)
-                    clockIn = clockIn.Value.Add(TimeSpan.FromHours(12));
-                if ((isPm || stampOut.IsPm == true) && clockOut.Value.Hours < 12)
-                    clockOut = clockOut.Value.Add(TimeSpan.FromHours(12));
-
-                if (clockIn is not null && clockOut <= clockIn && clockOut.Value.Hours < 12)
-                    clockOut = clockOut.Value.Add(TimeSpan.FromHours(12));
-
-                if (string.IsNullOrWhiteSpace(shiftType))
-                {
-                    var hint = clockIn ?? clockOut.Value;
-                    if (isPm || hint.Hours >= 16)
-                        shiftType = "PM";
-                    else if (isAm || hint.Hours < 14)
-                        shiftType = "AM";
-                }
-
-                var employeeName = EmployeeNameMatching.NormalizeRecognizedName(name);
-                records.Add(new ParsedPunchRecord
-                {
-                    EmployeeName = employeeName,
-                    Date = hasDate ? date.Date : default,
-                    Weekday = weekday ?? (hasDate ? date.DayOfWeek : null),
-                    MonthNumber = month ?? (hasDate ? date.Month : cardWeekStart?.Month),
-                    PeriodStart = cardWeekStart,
-                    PeriodEnd = cardWeekEnd,
-                    ClockIn = clockIn,
-                    ClockOut = clockOut,
-                    ShiftType = shiftType
-                });
-
-                if (!string.IsNullOrWhiteSpace(employeeName) &&
-                    !employees.Any(e => NamesEqual(e, employeeName)))
-                {
-                    employees.Add(employeeName);
-                }
-            }
-        }
-
-        return new GeminiPunchResult
-        {
-            EmployeeNames = employees
-                .Where(n => !string.IsNullOrWhiteSpace(n))
-                .GroupBy(n => EmployeeNameMatching.FirstNameKey(n))
-                .Select(g => g.Aggregate(EmployeeNameMatching.PreferCanonical)!)
-                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
-                .ToList(),
-            Records = records,
-            CardWeekStart = cardWeekStart,
-            CardWeekEnd = cardWeekEnd
-        };
-    }
-
     private static string ExtractModelText(string responseText)
     {
         using var doc = JsonDocument.Parse(responseText);
@@ -1059,53 +813,6 @@ public class GeminiRosterVisionService
         return null;
     }
 
-    private static DateTime? ReadDateProperty(JsonElement element, params string[] names)
-    {
-        foreach (var name in names)
-        {
-            if (!element.TryGetProperty(name, out var el) || el.ValueKind != JsonValueKind.String)
-                continue;
-            if (TryParseRosterDate(el.GetString(), out var date))
-                return date.Date;
-        }
-
-        return null;
-    }
-
-    private static bool TryExtractPeriodFromText(string raw, out DateTime start, out DateTime end)
-    {
-        start = default;
-        end = default;
-        if (string.IsNullOrWhiteSpace(raw))
-            return false;
-
-        var match = Regex.Match(
-            raw,
-            @"(?<a>\d{1,2}\s*[A-Za-z]{3,9}\.?(?:\s*-?\s*\d{2,4})?)\s*(?:-|–|—|~|to)\s*(?<b>\d{1,2}\s*[A-Za-z]{3,9}\.?\s*-?\s*\d{2,4})",
-            RegexOptions.IgnoreCase);
-        if (!match.Success)
-            return false;
-
-        var left = match.Groups["a"].Value.Trim();
-        var right = match.Groups["b"].Value.Trim();
-        if (!TryParseRosterDate(right, out end))
-            return false;
-
-        if (!TryParseRosterDate(left, out start) &&
-            !TryParseRosterDate($"{left} {end:yy}", out start) &&
-            !TryParseRosterDate($"{left} {end:yyyy}", out start))
-        {
-            return false;
-        }
-
-        if (start.Year < 2000)
-            start = new DateTime(end.Year, start.Month, start.Day);
-        if (end < start)
-            end = end.AddYears(1);
-
-        return true;
-    }
-
     private static string? GetString(JsonElement element, params string[] names)
     {
         foreach (var name in names)
@@ -1170,22 +877,6 @@ public class GeminiRosterVisionService
     }
 
     private readonly record struct ClockStamp(TimeSpan? Time, DayOfWeek? Weekday, int? MonthNumber, bool? IsPm);
-
-    private static int? ReadOptionalMonth(JsonElement element, params string[] names)
-    {
-        foreach (var name in names)
-        {
-            if (!element.TryGetProperty(name, out var el))
-                continue;
-
-            if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var n) && n is >= 1 and <= 12)
-                return n;
-            if (int.TryParse(el.GetString(), out var parsed) && parsed is >= 1 and <= 12)
-                return parsed;
-        }
-
-        return null;
-    }
 
     private static TimeSpan? ParseTime(string? raw)
     {

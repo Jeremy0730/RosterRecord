@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace RosterRecord.Services;
 
 /// <summary>
-/// Kitchen roster / punch cards only need the first name. Last names and OCR suffixes
+/// Rosters only need the first name. Last names and OCR suffixes
 /// (e.g. "Alisa AI") are stripped so the same person is never stored twice.
 /// </summary>
 public static class EmployeeNameMatching

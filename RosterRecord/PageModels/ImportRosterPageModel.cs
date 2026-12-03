@@ -24,7 +24,6 @@ public partial class ImportRosterPageModel : ObservableObject
 {
     private readonly GeminiRosterVisionService _geminiService;
     private readonly RosterParserService _parserService;
-    private readonly PunchRecordService _punchRecordService;
     private readonly EmployeeRepository _employeeRepository;
     private readonly ShiftRepository _shiftRepository;
     private readonly SettingsRepository _settingsRepository;
@@ -34,9 +33,7 @@ public partial class ImportRosterPageModel : ObservableObject
     private readonly LocalizationService _loc;
     private readonly ModalErrorHandler _errorHandler;
     private List<ParsedRosterEntry> _allShifts = [];
-    private List<ParsedPunchRecord> _punchRecords = [];
     private string _rosterOcrText = string.Empty;
-    private string _punchOcrText = string.Empty;
     private bool _suppressDateAlignment;
 
     [ObservableProperty]
@@ -114,34 +111,9 @@ public partial class ImportRosterPageModel : ObservableObject
     [ObservableProperty]
     private string _rosterSectionLabel = string.Empty;
 
-    [ObservableProperty]
-    private string _punchSectionLabel = string.Empty;
-
-    [ObservableProperty]
-    private string _punchPickLabel = string.Empty;
-
-    [ObservableProperty]
-    private string _punchPreviewLabel = string.Empty;
-
-    [ObservableProperty]
-    private ImageSource? _punchPreviewImage;
-
-    [ObservableProperty]
-    private bool _hasPunchImage;
-
-    [ObservableProperty]
-    private bool _hasPunchRecords;
-
-    [ObservableProperty]
-    private string _punchSummaryText = string.Empty;
-
-    [ObservableProperty]
-    private List<ParsedPunchRecord> _punchRecordsView = [];
-
     public ImportRosterPageModel(
         GeminiRosterVisionService geminiService,
         RosterParserService parserService,
-        PunchRecordService punchRecordService,
         EmployeeRepository employeeRepository,
         ShiftRepository shiftRepository,
         SettingsRepository settingsRepository,
@@ -153,7 +125,6 @@ public partial class ImportRosterPageModel : ObservableObject
     {
         _geminiService = geminiService;
         _parserService = parserService;
-        _punchRecordService = punchRecordService;
         _employeeRepository = employeeRepository;
         _shiftRepository = shiftRepository;
         _settingsRepository = settingsRepository;
@@ -177,10 +148,9 @@ public partial class ImportRosterPageModel : ObservableObject
             _suppressDateAlignment = true;
             SelectedDayOfWeekOption = DayOfWeekOptions.FirstOrDefault(o => o.Day == WeekConfig.StartDay)
                                       ?? DayOfWeekOptions.FirstOrDefault();
-            // Keep the in-progress import week. Resetting to "this week" while roster/punch
-            // data is still in memory caused Save to DeleteWeek the wrong week and leave
-            // last week's estimated times on the calendar.
-            if (_allShifts.Count == 0 && _punchRecords.Count == 0)
+            // Keep the in-progress import week; resetting it while a roster is loaded
+            // would make Save clear the wrong week.
+            if (_allShifts.Count == 0)
                 SelectedDate = AlignDateToDayOfWeek(DateTime.Today, WeekConfig.StartDay);
             _suppressDateAlignment = false;
             UpdateDetectedPeriodText();
@@ -211,9 +181,6 @@ public partial class ImportRosterPageModel : ObservableObject
         SaveLabel = _loc.T("import_save");
         EmptyPreviewText = _loc.T("import_preview_empty");
         RosterSectionLabel = _loc.T("import_roster_section");
-        PunchSectionLabel = _loc.T("import_punch_section");
-        PunchPickLabel = _loc.T("import_punch_pick");
-        PunchPreviewLabel = _loc.T("import_punch_preview");
 
         var currentSelectedDay = SelectedDayOfWeekOption?.Day;
         DayOfWeekOptions =
@@ -260,27 +227,6 @@ public partial class ImportRosterPageModel : ObservableObject
             if (result is null) return;
 
             await ProcessImageAsync(result.FullPath);
-        }
-        catch (Exception ex)
-        {
-            _errorHandler.HandleError(ex);
-        }
-    }
-
-    [RelayCommand]
-    private async Task PickPunchImageAsync()
-    {
-        try
-        {
-            var result = await FilePicker.Default.PickAsync(new PickOptions
-            {
-                PickerTitle = _loc.T("import_punch_pick_title"),
-                FileTypes = FilePickerFileType.Images
-            });
-
-            if (result is null) return;
-
-            await ProcessPunchImageAsync(result.FullPath);
         }
         catch (Exception ex)
         {
@@ -373,192 +319,6 @@ public partial class ImportRosterPageModel : ObservableObject
         }
     }
 
-    private async Task ProcessPunchImageAsync(string path)
-    {
-        IsBusy = true;
-        try
-        {
-            PunchPreviewImage = ImageSource.FromFile(path);
-            HasPunchImage = true;
-
-            var settings = await _settingsRepository.GetAsync();
-            if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
-            {
-                await Shell.Current.DisplayAlertAsync(
-                    _loc.T("import_need_key_title"),
-                    _loc.T("import_need_key"),
-                    _loc.T("ok"));
-                return;
-            }
-
-            var bytes = await File.ReadAllBytesAsync(path);
-            var result = await _geminiService.RecognizePunchAsync(bytes, settings.GeminiApiKey, settings.GeminiModelId);
-
-            var fallbackName = EmployeeNameMatching.NormalizeRecognizedName(
-                SelectedEmployee ?? settings.CurrentEmployeeName);
-            foreach (var record in result.Records)
-            {
-                if (string.IsNullOrWhiteSpace(record.EmployeeName) && !string.IsNullOrWhiteSpace(fallbackName))
-                    record.EmployeeName = fallbackName;
-                else
-                    record.EmployeeName = EmployeeNameMatching.NormalizeRecognizedName(record.EmployeeName);
-                record.PeriodStart ??= result.CardWeekStart;
-                record.PeriodEnd ??= result.CardWeekEnd;
-            }
-
-            if (result.Records.Count == 0)
-            {
-                _punchOcrText = result.RawText;
-                RefreshOcrText();
-                await Shell.Current.DisplayAlertAsync(_loc.T("import_fail"), _loc.T("import_punch_none"), _loc.T("ok"));
-                return;
-            }
-
-            _punchRecords = PunchRecordService.Merge(_punchRecords, result.Records);
-            _punchOcrText = result.RawText;
-
-            // Punch-only: align SelectedDate to the card week so preview/save stay on that week.
-            // When a roster is already loaded, leave SelectedDate alone (punch rows carry PeriodStart).
-            var hasRoster = _allShifts.Any(e => !e.IsOff && !e.IsPunchCreated);
-            var punchWeek = result.CardWeekStart
-                            ?? _punchRecords.FirstOrDefault(p => p.PeriodStart.HasValue)?.PeriodStart
-                            ?? _punchRecords.Where(p => p.HasDate).Select(p => (DateTime?)p.Date).FirstOrDefault();
-            if (!hasRoster && punchWeek.HasValue)
-            {
-                _suppressDateAlignment = true;
-                SelectedDate = AlignDateToDayOfWeek(punchWeek.Value, WeekConfig.StartDay);
-                _suppressDateAlignment = false;
-                HasDetectedDate = true;
-                UpdateDetectedPeriodText();
-            }
-
-            RefreshOcrText();
-            RefreshPreview();
-            if (string.IsNullOrWhiteSpace(SelectedEmployee) && EmployeeNames.Count > 0)
-                SelectedEmployee = EmployeeNames[0];
-        }
-        catch (Exception ex)
-        {
-            await Shell.Current.DisplayAlertAsync(_loc.T("import_fail"), ex.Message, _loc.T("ok"));
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    [RelayCommand]
-    private async Task ApplyPunchToSavedAsync()
-    {
-        if (_punchRecords.Count == 0)
-        {
-            await Shell.Current.DisplayAlertAsync(_loc.T("tip"), _loc.T("import_punch_empty"), _loc.T("ok"));
-            return;
-        }
-
-        try
-        {
-            IsBusy = true;
-            await TryAutoBackupAsync();
-            var result = await ApplyPunchesToDatabaseAsync();
-            RefreshPunchView(result.Total);
-
-            if (result.Total == 0)
-            {
-                await Shell.Current.DisplayAlertAsync(_loc.T("tip"), _loc.T("import_punch_no_match"), _loc.T("ok"));
-                return;
-            }
-
-            await _reminderService.RescheduleAllAsync();
-            await Shell.Current.DisplayAlertAsync(
-                _loc.T("saved_ok"),
-                string.Format(_loc.T("import_punch_apply_ok"), result.Total, result.Updated, result.Created, result.Removed),
-                _loc.T("ok"));
-        }
-        catch (Exception ex)
-        {
-            _errorHandler.HandleError(ex);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    private async Task<PunchApplyResult> ApplyPunchesToDatabaseAsync()
-    {
-        var settings = await _settingsRepository.GetAsync();
-        var fallback = SelectedEmployee ?? settings.CurrentEmployeeName;
-        return await _punchRecordService.ApplyToSavedShiftsAsync(
-            _punchRecords,
-            fallback,
-            settings.WeekStartDay,
-            settings.DefaultHourlyWage);
-    }
-
-    private void ApplyPunchesToRoster()
-    {
-        var matched = 0;
-        if (_punchRecords.Count > 0)
-        {
-            var startDay = WeekConfig.StartDay;
-            var week1Start = AlignDateToDayOfWeek(SelectedDate, startDay);
-            var periodStart = _punchRecords.FirstOrDefault(p => p.PeriodStart.HasValue)?.PeriodStart;
-            var hasRealRoster = _allShifts.Any(s => !s.IsOff && !s.IsPunchCreated);
-            // Prefer the punch-card week whenever it is known so preview matches DB apply.
-            if (periodStart.HasValue && !hasRealRoster)
-                week1Start = AlignDateToDayOfWeek(periodStart.Value, startDay);
-
-            var result = PunchRecordService.ApplyToRosterEntries(_allShifts, _punchRecords, week1Start, startDay);
-            matched = result.Total;
-            EnsureEmployeeNames(_allShifts.Select(s => s.EmployeeName)
-                .Concat(_punchRecords.Select(p => p.EmployeeName)));
-        }
-
-        RefreshPunchView(matched);
-        UpdateRosterSummary();
-    }
-
-    private void EnsureEmployeeNames(IEnumerable<string> extraNames)
-    {
-        var merged = EmployeeNames
-            .Select(EmployeeNameMatching.NormalizeRecognizedName)
-            .Where(n => !string.IsNullOrWhiteSpace(n))
-            .GroupBy(EmployeeNameMatching.FirstNameKey)
-            .Select(g => g.Aggregate(EmployeeNameMatching.PreferCanonical)!)
-            .ToList();
-        var changed = merged.Count != EmployeeNames.Count
-                      || !merged.SequenceEqual(EmployeeNames, StringComparer.Ordinal);
-
-        foreach (var name in extraNames)
-        {
-            var normalized = EmployeeNameMatching.NormalizeRecognizedName(name);
-            if (string.IsNullOrWhiteSpace(normalized))
-                continue;
-
-            var index = merged.FindIndex(e => EmployeeNameMatching.Matches(e, normalized));
-            if (index < 0)
-            {
-                merged.Add(normalized);
-                changed = true;
-                continue;
-            }
-
-            var preferred = EmployeeNameMatching.PreferCanonical(merged[index], normalized);
-            if (!preferred.Equals(merged[index], StringComparison.Ordinal))
-            {
-                merged[index] = preferred;
-                changed = true;
-            }
-        }
-
-        if (!changed)
-            return;
-
-        EmployeeNames = merged;
-        HasEmployees = merged.Count > 0;
-    }
-
     private async Task TryAutoBackupAsync()
     {
         try
@@ -571,16 +331,6 @@ public partial class ImportRosterPageModel : ObservableObject
         }
     }
 
-    private void RefreshPunchView(int? matchedOverride = null)
-    {
-        PunchRecordsView = _punchRecords.ToList();
-        HasPunchRecords = _punchRecords.Count > 0;
-        var matched = matchedOverride ?? _punchRecords.Count(p => p.IsMatched);
-        PunchSummaryText = HasPunchRecords
-            ? string.Format(_loc.T("import_punch_summary"), _punchRecords.Count, matched)
-            : string.Empty;
-    }
-
     private void UpdateRosterSummary()
     {
         if (_allShifts.Count == 0)
@@ -589,32 +339,18 @@ public partial class ImportRosterPageModel : ObservableObject
             return;
         }
 
-        var amCount = _allShifts.Count(s => s.ShiftType.Equals("AM", StringComparison.OrdinalIgnoreCase));
-        var pmCount = _allShifts.Count(s => s.ShiftType.Equals("PM", StringComparison.OrdinalIgnoreCase));
-        var clocked = _allShifts.Count(s => s.IsClockAdjusted);
-        var extra = _allShifts.Count(s => s.IsPunchCreated);
-        var period = HasMultipleWeeks
-            ? (_loc.IsChinese ? "两周" : "2 weeks")
-            : (_loc.IsChinese ? "单周" : "1 week");
-
-        var punchNote = HasPunchRecords
-            ? (_loc.IsChinese ? "无对应打卡的班次已删除" : "unmatched roster shifts removed")
-            : (_loc.IsChinese ? "下班默认 4 小时" : "others default 4h");
+        var stores = _allShifts
+            .Select(s => s.Location?.Trim())
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
 
         SummaryText = _loc.IsChinese
-            ? $"识别到 {EmployeeNames.Count} 位员工，{period}排班（共 {_allShifts.Count} 个班次：中午 AM {amCount}，晚上 PM {pmCount}；已按打卡校正 {clocked} 个，其中新增 {extra} 个。{punchNote}）"
-            : $"Detected {EmployeeNames.Count} employees, {period} ({_allShifts.Count} shifts: AM {amCount}, PM {pmCount}; {clocked} punch-corrected including {extra} extra(s); {punchNote})";
+            ? $"识别到 {EmployeeNames.Count} 位员工、{stores} 个门店，共 {_allShifts.Count} 个班次（上下班时间按班表）。"
+            : $"Detected {EmployeeNames.Count} employees across {stores} stores, {_allShifts.Count} shifts (times as rostered).";
     }
 
-    private void RefreshOcrText()
-    {
-        var parts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(_rosterOcrText))
-            parts.Add("=== ROSTER ===\n" + _rosterOcrText);
-        if (!string.IsNullOrWhiteSpace(_punchOcrText))
-            parts.Add("=== PUNCH ===\n" + _punchOcrText);
-        OcrText = string.Join("\n\n", parts);
-    }
+    private void RefreshOcrText() => OcrText = _rosterOcrText;
 
     private void UpdateDetectedPeriodText(GeminiRosterResult? result = null)
     {
@@ -659,7 +395,7 @@ public partial class ImportRosterPageModel : ObservableObject
 
     private void RefreshPreview()
     {
-        ApplyPunchesToRoster();
+        UpdateRosterSummary();
 
         if (string.IsNullOrWhiteSpace(SelectedEmployee) || _allShifts.Count == 0)
         {
@@ -673,27 +409,15 @@ public partial class ImportRosterPageModel : ObservableObject
         else if (SelectedWeekScope == _loc.T("import_week_scope_w2"))
             weekFilter = 2;
 
-            const DayOfWeek startDay = WeekConfig.StartDay;
-            ParsedEntries = _geminiService.FilterForEmployee(_allShifts, SelectedEmployee, weekFilter, startDay);
+        ParsedEntries = _geminiService.FilterForEmployee(_allShifts, SelectedEmployee, weekFilter, WeekConfig.StartDay);
     }
 
     [RelayCommand]
     private async Task SaveAsync()
     {
-        // Punch-only imports synthesize IsPunchCreated rows for preview — those must not
-        // go through roster Save (DeleteWeek), or the wrong kitchen week can be wiped.
-        var hasRoster = _allShifts.Any(e => !e.IsOff && !e.IsPunchCreated);
-        var hasPunch = _punchRecords.Count > 0;
-
-        if (!hasRoster && !hasPunch)
+        if (!_allShifts.Any(e => !e.IsOff))
         {
             await Shell.Current.DisplayAlertAsync(_loc.T("tip"), _loc.T("import_no_shifts"), _loc.T("ok"));
-            return;
-        }
-
-        if (!hasRoster && hasPunch)
-        {
-            await ApplyPunchToSavedAsync();
             return;
         }
 
@@ -737,7 +461,7 @@ public partial class ImportRosterPageModel : ObservableObject
                 return;
             }
 
-            // Build first so SpecificDate rows reveal their real kitchen weeks (may differ from SelectedDate).
+            // Build first so SpecificDate rows reveal their real weeks (may differ from SelectedDate).
             var allShiftsToSave = new List<Shift>();
             foreach (var employee in resolvedEmployees)
             {
@@ -796,15 +520,6 @@ public partial class ImportRosterPageModel : ObservableObject
 
             await _shiftRepository.SaveShiftsAsync(allShiftsToSave);
 
-            // Always write punch corrections to the DB for the punch-card week. In-memory
-            // roster merge alone can miss last week when SelectedDate was reset to this week.
-            PunchApplyResult? punchResult = null;
-            if (hasPunch)
-            {
-                punchResult = await ApplyPunchesToDatabaseAsync();
-                RefreshPunchView(punchResult.Total);
-            }
-
             settings = await _settingsRepository.GetAsync();
             settings.WeekStartDay = WeekConfig.StartDay;
             if (!string.IsNullOrWhiteSpace(SelectedEmployee) &&
@@ -826,19 +541,6 @@ public partial class ImportRosterPageModel : ObservableObject
             var successMsg = _loc.IsChinese
                 ? $"已成功保存 {resolvedEmployees.Count} 名员工在 {periodDesc} 的班表（共 {allShiftsToSave.Count} 条班次）！"
                 : $"Successfully saved roster for {resolvedEmployees.Count} employees covering {periodDesc} ({allShiftsToSave.Count} shifts total)!";
-
-            if (punchResult is { Total: > 0 })
-            {
-                successMsg += _loc.IsChinese
-                    ? $"\n打卡校正：更新 {punchResult.Updated}，新增 {punchResult.Created}，删除 {punchResult.Removed}。"
-                    : $"\nPunch corrections: {punchResult.Updated} updated, {punchResult.Created} added, {punchResult.Removed} removed.";
-            }
-            else if (hasPunch && punchResult is { Total: 0 })
-            {
-                successMsg += _loc.IsChinese
-                    ? "\n注意：打卡未能匹配到已保存班次，日历可能仍显示预估时间。"
-                    : "\nNote: punches did not match saved shifts; the calendar may still show estimated times.";
-            }
 
             await Shell.Current.DisplayAlertAsync(
                 _loc.T("saved_ok"),

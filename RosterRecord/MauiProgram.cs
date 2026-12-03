@@ -64,7 +64,6 @@ public static class MauiProgram
         builder.Services.AddSingleton<AppFormatService>();
         builder.Services.AddSingleton<LocalizationService>();
         builder.Services.AddSingleton<RosterParserService>();
-        builder.Services.AddSingleton<PunchRecordService>();
         builder.Services.AddSingleton<SalaryCalculatorService>();
         builder.Services.AddSingleton<RosterBackupService>();
         builder.Services.AddSingleton<TelegramNotificationService>();
