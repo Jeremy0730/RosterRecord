@@ -73,6 +73,7 @@ public class AppFormatService
         if (shift.EndTime.HasValue)
         {
             var range = FormatTimeRange(shift.StartTime, shift.EndTime.Value);
+            shift.PlainTimeRange = range;
             shift.TimeRange = shift.IsEndEstimated
                 ? (zh ? $"{range} · 估" : $"{range} · est.")
                 : range;
@@ -82,6 +83,7 @@ public class AppFormatService
             shift.TimeRange = zh
                 ? $"{FormatTime(shift.StartTime)} (待更新)"
                 : $"{FormatTime(shift.StartTime)} (TBD)";
+            shift.PlainTimeRange = shift.TimeRange;
         }
 
         var paid = ShiftPayCalculator.GetPaidDuration(shift, _settings.UnpaidBreakRules);

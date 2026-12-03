@@ -45,6 +45,9 @@ public class Shift
     /// <summary>Filled by viewmodels using AppFormatService.</summary>
     public string TimeRange { get; set; } = string.Empty;
 
+    /// <summary>Same as <see cref="TimeRange"/> without the "估 / est." marker (home page list).</summary>
+    public string PlainTimeRange { get; set; } = string.Empty;
+
     /// <summary>Unpaid break text, e.g. 休息 30 分钟. Empty when none.</summary>
     public string BreakDisplay { get; set; } = string.Empty;
 
