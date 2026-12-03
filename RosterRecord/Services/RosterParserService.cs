@@ -158,7 +158,9 @@ public class RosterParserService
                 WeekStart = shiftWeekStart,
                 EndTimeSource = entry.IsClockAdjusted
                     ? ShiftEndTimeSource.Clock
-                    : ShiftEndTimeSource.Estimated
+                    : entry.IsEndEstimated || entry.EndTime is null
+                        ? ShiftEndTimeSource.Estimated
+                        : ShiftEndTimeSource.Rostered
             });
         }
 

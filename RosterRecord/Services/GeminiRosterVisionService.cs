@@ -111,72 +111,54 @@ public class GeminiRosterVisionService
             throw new InvalidOperationException("图片为空，请重新选择截图。");
 
         var prompt = """
-            You are reading a PHOTO of a printed kitchen staff roster on paper.
-            The paper may be wrinkled, photographed at an angle, held by magnets, or have a crease down the middle. Mentally flatten the grid before reading.
+            You are reading a SCREENSHOT of a computer-made (Excel-style) weekly sales staff roster.
+            The text is clean and typed. Read it exactly as printed; do not guess or invent anything.
 
-            PHYSICAL LAYOUT (this workplace always uses this form):
-            - TWO week tables side-by-side. LEFT = Week 1, RIGHT = Week 2.
-            - Header row: FRI SAT SUN MON TUE WED THU (week starts Friday).
-            - Date row immediately under the days, like 25-Sep-26. Year '26' = 2026.
-            - TOP block labelled AM = lunch. Printed start times: 10:00, 10:30, 10:45.
-            - BOTTOM block labelled PM = dinner. Printed start times: 5:00, 5:30, 5:45, 6:00
-              which MUST be stored as 24-hour 17:00, 17:30, 17:45, 18:00.
-            - Employee names are printed ONLY in the far-left column of Week 1 (AM block and again in the PM block).
-              Week 2 has NO names. Each Week-2 row is the SAME employee as the same horizontal row on the left. Trace the grid line straight across.
-            - Blank spacer rows between AM and PM are NOT employees.
-            - Names: output FIRST NAME ONLY (one word). Drop last names and suffixes. "Alisa AI" → "Alisa". Ali and Alisa are DIFFERENT people.
+            LAYOUT (this workplace always uses this form):
+            - ONE week only, Monday → Sunday. The top header row has the day names
+              Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday.
+            - Under EACH day there are THREE sub-columns, left to right:
+                (1) employee name (no header text)  (2) "Start"  (3) "End".
+              A shift = one (name, Start, End) triple that sits under ONE day heading, on ONE row.
+            - The far-left column holds STORE / LOCATION names in tall merged cells
+              (for example "Casuarina", "Gateway", "Alice Springs"). Each store block spans
+              several rows; every shift row inside that block belongs to that store.
+              Store names are NOT employees.
+            - Many rows / triples are empty. Empty triple = no shift. Skip it.
+            - There are usually NO calendar dates on this roster.
 
-            HOW TO READ EVERY CELL:
-            1. First read ALL names in the left column of AM, then ALL names in the left column of PM. Typical names: William, Ali, Tresna, Alisa, Sunny, Ken.
-            2. For each named row, read 7 Week-1 cells then 7 Week-2 cells, left-to-right, staying inside that row's horizontal lines.
-            3. Cell values:
-               - Printed or handwritten start time → that is the START (end = start + 4 hours, do not invent a finish time).
-               - Grey / shaded / filled cell → OFF.
-               - Completely empty cell → OFF.
-               - Asterisk "*" → ON DUTY. AM default 10:00, PM default 17:00.
-            4. HANDWRITING (very important):
-               - Pen times are real shifts. Common form: "6:00" written as "6 00", "6.00", "6.0", or "600" in the PM rows (especially Alisa).
-               - A row may be blank/OFF for some days and handwritten on others. Keep those times on THAT row only. Never give them to the employee above or below.
-            5. IGNORE:
-               - Footer text ("Note: If you're unwell / sick...").
-               - Header graffiti such as "7:30pm" on a day column. That is a shop note, NOT a staff start time. Do not create a 19:30 shift from it.
-               - The printed word DATE, AM, PM.
+            HOW TO READ:
+            1. Go store block by store block, top to bottom. Within a block go row by row.
+            2. In each row, walk the 7 day groups left → right. For every group whose name cell is filled,
+               output one shift with that name, that store, that day, and the Start / End from the SAME group.
+               Never pair a name with the times of the neighbouring day group, and never move a shift to another row.
+            3. Copy times EXACTLY as printed including AM/PM, e.g. "9:00 AM", "12:00 PM", "5:30 PM".
+               Do not convert them; the app converts. "12:00 PM" is noon.
+            4. Names: copy as printed (normally one first name). Similar names are DIFFERENT people:
+               "Jeff" ≠ "Jeffrey", "Rene" ≠ "Rachel". Do not merge or correct names.
+            5. The same person may work several days, several stores, or twice on the same day — output every shift.
+            6. If a name has no Start time, skip it. If Start is present but End is blank, output "end": "".
 
-            Output ONLY JSON. Prefer the grid (it is more accurate than a flat shift list). Each week array MUST have exactly 7 strings.
-            Use 24-hour HH:mm for working cells, "OFF" for off/grey/blank, "*" for asterisk.
-
+            Output ONLY JSON in this shape:
             {
-              "startDayOfWeek": "Friday",
-              "week1StartDate": "2026-09-25",
-              "week2StartDate": "2026-10-02",
-              "hasTwoWeeks": true,
-              "week1Dates": ["2026-09-25","2026-09-26","2026-09-27","2026-09-28","2026-09-29","2026-09-30","2026-10-01"],
-              "week2Dates": ["2026-10-02","2026-10-03","2026-10-04","2026-10-05","2026-10-06","2026-10-07","2026-10-08"],
-              "employees": ["William","Ali","Tresna","Alisa","Ken","Sunny"],
-              "amRows": [
-                {
-                  "employeeName": "William",
-                  "week1": ["OFF","OFF","OFF","OFF","10:00","10:00","10:00"],
-                  "week2": ["10:30","OFF","OFF","OFF","10:00","10:30","10:00"]
-                }
-              ],
-              "pmRows": [
-                {
-                  "employeeName": "Alisa",
-                  "week1": ["18:00","18:00","OFF","OFF","18:00","18:00","18:00"],
-                  "week2": ["17:45","17:45","OFF","OFF","18:00","18:00","18:00"]
-                },
-                {
-                  "employeeName": "William",
-                  "week1": ["*","*","*","*","*","*","*"],
-                  "week2": ["*","*","*","*","*","*","*"]
-                }
-              ],
-              "shifts": []
+              "startDayOfWeek": "Monday",
+              "week1StartDate": null,
+              "hasTwoWeeks": false,
+              "employees": ["Name1", "Name2"],
+              "amRows": [],
+              "pmRows": [],
+              "shifts": [
+                { "employeeName": "Name1", "location": "Store A", "dayOfWeek": "Monday",
+                  "start": "9:00 AM", "end": "5:30 PM", "weekNumber": 1 },
+                { "employeeName": "Name2", "location": "Store B", "dayOfWeek": "Friday",
+                  "start": "4:00 PM", "end": "9:00 PM", "weekNumber": 1 }
+              ]
             }
 
-            The amRows / pmRows example above is FORMAT ONLY. Read the actual photo; do not copy those sample times.
-            If you also fill "shifts", each item needs employeeName, weekNumber, dayOfWeek, shiftType, start, end, date.
+            The sample values above are FORMAT ONLY. Read the screenshot; never copy sample names, stores or times.
+            "employees" = every distinct person name that appears in a shift.
+            If a real date for the week is printed anywhere (e.g. a title like "Week of 5 Oct 2026"),
+            put that week's Monday in "week1StartDate" as yyyy-MM-dd; otherwise leave it null.
             """;
 
         var rawModelText = await GenerateJsonFromImageAsync(prompt, imageBytes, apiKey, preferredModel, ct);
@@ -219,9 +201,9 @@ public class GeminiRosterVisionService
 
             HOW TO DATE EACH ROW:
             Date = the unique day inside cardWeekStart..cardWeekEnd whose weekday matches the stamp.
-            Kitchen weeks are usually Friday→Thursday (e.g. 18 Sep Fri through 24 Sep Thu).
+            Weeks usually run Monday→Sunday (e.g. 21 Sep Mon through 27 Sep Sun). Always trust the printed range over this hint.
             Fr=Friday, Sa=Saturday, Su=Sunday, Mo=Monday, Tu=Tuesday, We=Wednesday, Th=Thursday.
-            Example: range 25 Sep 2026 – 1 Oct 2026, stamp "Fr 10:43A" → 2026-09-25.
+            Example: range 21 Sep 2026 – 27 Sep 2026, stamp "Fr 10:43A" → 2026-09-25.
 
             MACHINE STAMPS (jammed, no spaces):
             IN: "09Fr10:43A", "Fr10:43A", "Sa5:55P", "Tu10:41A", "We10:42A", "We5:42P"
@@ -242,13 +224,13 @@ public class GeminiRosterVisionService
             Return ONLY JSON:
             {
               "employees": ["Steven"],
-              "cardWeekStart": "2026-09-18",
-              "cardWeekEnd": "2026-09-24",
+              "cardWeekStart": "2026-09-21",
+              "cardWeekEnd": "2026-09-27",
               "records": [
                 {
                   "employeeName": "Steven",
                   "weekday": "Friday",
-                  "date": "2026-09-18",
+                  "date": "2026-09-25",
                   "shiftType": "AM",
                   "clockIn": "10:43",
                   "clockOut": "14:45"
@@ -496,15 +478,18 @@ public class GeminiRosterVisionService
                     start = start.Value.Add(TimeSpan.FromHours(12));
                 }
 
-                // Header notes like "7:30pm" are not staff start times.
-                if (isPm && start.Value.Hours >= 19)
-                    continue;
-
                 var end = ParseTime(endRaw);
                 if (end is not null && isPm && end.Value.Hours < 12)
                 {
                     end = end.Value.Add(TimeSpan.FromHours(12));
                 }
+
+                // A late start with no finish is a stray header note, not a shift.
+                // Rostered shifts with a printed End are kept whatever time they start.
+                if (end is null && isPm && start.Value.Hours >= 19)
+                    continue;
+
+                var endFromRoster = end is not null;
 
                 // If end time is not provided, provide reasonable default duration
                 if (end is null)
@@ -544,7 +529,7 @@ public class GeminiRosterVisionService
                     WeekNumber = weekNumber,
                     ShiftType = shiftType,
                     SpecificDate = specificDate,
-                    IsEndEstimated = true,
+                    IsEndEstimated = !endFromRoster,
                     IsClockAdjusted = false
                 });
 
@@ -821,7 +806,7 @@ public class GeminiRosterVisionService
 
         string[] blocked =
         [
-            "DATE", "AM", "PM", "NOTE", "NAME", "TIME", "OFF", "REST",
+            "DATE", "AM", "PM", "NOTE", "NAME", "TIME", "OFF", "REST", "START", "END",
             "FRI", "SAT", "SUN", "MON", "TUE", "WED", "THU",
             "FRIDAY", "SATURDAY", "SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY"
         ];
