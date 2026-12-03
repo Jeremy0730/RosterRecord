@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
+             x:Class="RosterRecord.Pages.Settings.WageSettingsPage"
+             x:Name="WageSettingsRoot"
+             x:DataType="pageModels:SettingsPageModel"
+             Title="{Binding Loc.SettingsCatWages}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="{StaticResource LayoutPadding}" Spacing="14">
+            <Label Text="{Binding Loc.DefaultWage}" />
+            <Entry Text="{Binding DefaultHourlyWageText}" Keyboard="Numeric" />
+
+            <Label Text="{Binding Loc.SaturdayWage}" />
+            <Entry Text="{Binding SaturdayHourlyWageText}" Keyboard="Numeric" />
+
+            <Label Text="{Binding Loc.SundayWage}" />
+            <Entry Text="{Binding SundayHourlyWageText}" Keyboard="Numeric" />
+
+            <Label Text="{Binding Loc.HolidayWage}" />
+            <Entry Text="{Binding HolidayHourlyWageText}" Keyboard="Numeric" />
+
+            <Label Text="{Binding Loc.UnpaidBreakSection}" Style="{StaticResource Title3}" Margin="0,12,0,0" />
+            <Label Text="{Binding Loc.UnpaidBreakHint}" FontSize="12"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
+            <CollectionView ItemsSource="{Binding UnpaidBreakRules}">
+                <CollectionView.EmptyView>
+                    <Label Text="{Binding Loc.UnpaidBreakEmpty}" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="pageModels:UnpaidBreakRuleItem">
+                        <Grid Padding="0,6" ColumnDefinitions="*,Auto">
+                            <Label Text="{Binding Summary}" VerticalOptions="Center" />
+                            <Button Grid.Column="1"
+                                    Text="{Binding Source={x:Reference WageSettingsRoot}, Path=BindingContext.Loc.HolidayDelete}"
+                                    Command="{Binding Source={x:Reference WageSettingsRoot}, Path=BindingContext.RemoveUnpaidBreakCommand}"
+                                    CommandParameter="{Binding .}"
+                                    Padding="12,4" />
+                        </Grid>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+
+            <Grid ColumnDefinitions="Auto,*,*" ColumnSpacing="8">
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="{Binding Loc.UnpaidBreakCompare}" FontSize="12" />
+                    <Picker ItemsSource="{Binding BreakCompareOptions}"
+                            SelectedItem="{Binding SelectedBreakCompareOption}"
+                            WidthRequest="100" />
+                </VerticalStackLayout>
+                <VerticalStackLayout Grid.Column="1" Spacing="4">
+                    <Label Text="{Binding Loc.UnpaidBreakHours}" FontSize="12" />
+                    <Entry Text="{Binding NewBreakAfterHoursText}" Keyboard="Numeric" />
+                </VerticalStackLayout>
+                <VerticalStackLayout Grid.Column="2" Spacing="4">
+                    <Label Text="{Binding Loc.UnpaidBreakMinutes}" FontSize="12" />
+                    <Entry Text="{Binding NewBreakMinutesText}" Keyboard="Numeric" />
+                </VerticalStackLayout>
+            </Grid>
+
+            <Button Text="{Binding Loc.UnpaidBreakAdd}" Command="{Binding AddUnpaidBreakCommand}" />
+            <Button Text="{Binding Loc.SaveSettings}" Command="{Binding SaveCommand}" Margin="0,12,0,0" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

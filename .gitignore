@@ -1,0 +1,38 @@
+# Build output
+bin/
+obj/
+out/
+*.ipa
+*.apk
+*.aab
+
+# IDE / tools
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.devin/
+
+# Local data (may contain personal roster / wage records)
+*.db3
+*.db3-*
+*.roster
+
+# Secrets / signing
+.env
+.env.*
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+secrets.json
+
+# Sample photos (contain coworkers' names and phone numbers)
+/*.jpg
+/*.jpeg
+/*.png
+
+# OS
+.DS_Store
+Thumbs.db

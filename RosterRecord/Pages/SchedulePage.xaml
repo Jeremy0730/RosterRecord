@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
+             xmlns:models="clr-namespace:RosterRecord.Models"
+             x:Class="RosterRecord.Pages.SchedulePage"
+             x:Name="ScheduleRoot"
+             x:DataType="pageModels:SchedulePageModel"
+             Title="{Binding PageTitle}">
+
+    <Grid>
+        <ScrollView>
+            <VerticalStackLayout Padding="{StaticResource LayoutPadding}" Spacing="16">
+                <Label Text="{Binding NoEmployeeText}"
+                       IsVisible="{Binding HasEmployee, Converter={StaticResource InvertedBoolConverter}}" />
+
+                <VerticalStackLayout Spacing="16" IsVisible="{Binding HasEmployee}">
+                    <Border StrokeShape="RoundRectangle 12" Padding="12"
+                            BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#2A2A2A}">
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="{Binding WhoPickerTitle}" Style="{StaticResource Body1Strong}" />
+                            <Picker Title="{Binding SelectEmployeeLabel}"
+                                    ItemsSource="{Binding Employees}"
+                                    ItemDisplayBinding="{Binding Name, x:DataType=models:Employee}"
+                                    SelectedItem="{Binding SelectedEmployee}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border StrokeShape="RoundRectangle 16"
+                            Padding="14"
+                            StrokeThickness="0"
+                            BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#111827}">
+                        <Border.Shadow>
+                            <Shadow Brush="#40000000" Offset="0,4" Radius="12" Opacity="0.12" />
+                        </Border.Shadow>
+
+                        <VerticalStackLayout Spacing="12">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                                <Button Grid.Column="0"
+                                        Text="‹"
+                                        Command="{Binding PrevMonthCommand}"
+                                        WidthRequest="40"
+                                        Padding="0"
+                                        FontSize="22"
+                                        BackgroundColor="{AppThemeBinding Light=#EEF2FF, Dark=#1E293B}"
+                                        TextColor="{AppThemeBinding Light=#1D4ED8, Dark=#93C5FD}" />
+
+                                <Border Grid.Column="1"
+                                        StrokeShape="RoundRectangle 10"
+                                        Padding="12,8"
+                                        StrokeThickness="0"
+                                        BackgroundColor="{AppThemeBinding Light=#EEF2FF, Dark=#1E293B}"
+                                        HorizontalOptions="Fill">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Command="{Binding OpenMonthPickerCommand}" />
+                                    </Border.GestureRecognizers>
+                                    <HorizontalStackLayout Spacing="6" HorizontalOptions="Center">
+                                        <Label Text="{Binding CalendarMonthLabel}"
+                                               FontSize="18"
+                                               FontAttributes="Bold"
+                                               VerticalOptions="Center"
+                                               TextColor="{AppThemeBinding Light=#1E3A8A, Dark=#93C5FD}" />
+                                        <Label Text="▾"
+                                               FontSize="14"
+                                               VerticalOptions="Center"
+                                               TextColor="{AppThemeBinding Light=#64748B, Dark=#94A3B8}" />
+                                    </HorizontalStackLayout>
+                                </Border>
+
+                                <Button Grid.Column="2"
+                                        Text="›"
+                                        Command="{Binding NextMonthCommand}"
+                                        WidthRequest="40"
+                                        Padding="0"
+                                        FontSize="22"
+                                        BackgroundColor="{AppThemeBinding Light=#EEF2FF, Dark=#1E293B}"
+                                        TextColor="{AppThemeBinding Light=#1D4ED8, Dark=#93C5FD}" />
+
+                                <Button Grid.Column="3"
+                                        Text="{Binding TodayLabel}"
+                                        Command="{Binding GoTodayCommand}"
+                                        Padding="14,8"
+                                        FontSize="13"
+                                        BackgroundColor="{AppThemeBinding Light=#DBEAFE, Dark=#1E3A8A}"
+                                        TextColor="{AppThemeBinding Light=#1D4ED8, Dark=#DBEAFE}" />
+                            </Grid>
+
+                            <Label Text="{Binding PickMonthHint}"
+                                   FontSize="11"
+                                   HorizontalTextAlignment="Center"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
+                            <HorizontalStackLayout Spacing="8" HorizontalOptions="Center">
+                                <Ellipse WidthRequest="8" HeightRequest="8" Fill="#22C55E" VerticalOptions="Center" />
+                                <Label Text="{Binding LegendShift}" FontSize="12" VerticalOptions="Center"
+                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+                            </HorizontalStackLayout>
+
+                            <CollectionView ItemsSource="{Binding WeekdayHeaders}" HeightRequest="28">
+                                <CollectionView.ItemsLayout>
+                                    <GridItemsLayout Orientation="Vertical" Span="7" HorizontalItemSpacing="6" />
+                                </CollectionView.ItemsLayout>
+                                <CollectionView.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                        <Label Text="{Binding .}"
+                                               HorizontalTextAlignment="Center"
+                                               VerticalTextAlignment="Center"
+                                               FontSize="12"
+                                               FontAttributes="Bold"
+                                               TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+                                    </DataTemplate>
+                                </CollectionView.ItemTemplate>
+                            </CollectionView>
+
+                            <CollectionView ItemsSource="{Binding CalendarDays}"
+                                            SelectionMode="None"
+                                            HeightRequest="390">
+                                <CollectionView.ItemsLayout>
+                                    <GridItemsLayout Orientation="Vertical"
+                                                     Span="7"
+                                                     HorizontalItemSpacing="6"
+                                                     VerticalItemSpacing="12" />
+                                </CollectionView.ItemsLayout>
+                                <CollectionView.ItemTemplate>
+                                    <DataTemplate x:DataType="pageModels:CalendarDayItem">
+                                        <Border Padding="0"
+                                                HeightRequest="48"
+                                                Opacity="{Binding CellOpacity}"
+                                                StrokeShape="RoundRectangle 12"
+                                                BackgroundColor="{Binding CellBackground}"
+                                                Stroke="{Binding StrokeColor}"
+                                                StrokeThickness="{Binding StrokeThickness}">
+                                            <Border.GestureRecognizers>
+                                                <TapGestureRecognizer
+                                                    Command="{Binding Source={x:Reference ScheduleRoot}, Path=BindingContext.SelectDayCommand}"
+                                                    CommandParameter="{Binding .}" />
+                                            </Border.GestureRecognizers>
+                                            <VerticalStackLayout HorizontalOptions="Center"
+                                                                 VerticalOptions="Center"
+                                                                 Spacing="3">
+                                                <Label Text="{Binding DayText}"
+                                                       FontSize="15"
+                                                       FontAttributes="Bold"
+                                                       HorizontalTextAlignment="Center"
+                                                       TextColor="{Binding DayTextColor}" />
+                                                <Ellipse WidthRequest="5" HeightRequest="5"
+                                                         Fill="#16A34A"
+                                                         IsVisible="{Binding HasShift}"
+                                                         HorizontalOptions="Center" />
+                                            </VerticalStackLayout>
+                                        </Border>
+                                    </DataTemplate>
+                                </CollectionView.ItemTemplate>
+                            </CollectionView>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border StrokeShape="RoundRectangle 16" Padding="14" StrokeThickness="0"
+                            BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#111827}">
+                        <Border.Shadow>
+                            <Shadow Brush="#40000000" Offset="0,4" Radius="12" Opacity="0.1" />
+                        </Border.Shadow>
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="{Binding DayDetailTitle}" Style="{StaticResource Body1Strong}" />
+                            <Label Text="{Binding SelectedDayTitle}" />
+
+                            <Label Text="{Binding EmptyText}"
+                                   IsVisible="{Binding HasSelectedDayShifts, Converter={StaticResource InvertedBoolConverter}}" />
+
+                            <VerticalStackLayout IsVisible="{Binding HasSelectedDayShifts}"
+                                                 Spacing="8"
+                                                 BindableLayout.ItemsSource="{Binding SelectedDayShifts}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="pageModels:ScheduleDayShiftItem">
+                                        <Border Padding="12" Margin="0,0,0,4" StrokeShape="RoundRectangle 10"
+                                                StrokeThickness="0"
+                                                BackgroundColor="{AppThemeBinding Light=#F8FAFC, Dark=#1F2937}">
+                                            <VerticalStackLayout Spacing="4">
+                                                <Label Text="{Binding TimeRange}" FontSize="16" FontAttributes="Bold" />
+                                                <Label Text="{Binding LocationDisplay}"
+                                                       IsVisible="{Binding HasLocation}"
+                                                       FontSize="12"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+                                                <Label Text="{Binding BreakDisplay}"
+                                                       IsVisible="{Binding HasBreak}"
+                                                       FontSize="12"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+                                                <Label Text="{Binding WageText}" />
+                                                <Label Text="{Binding HoursText}" />
+                                                <Label Text="{Binding PayText}" />
+                                            </VerticalStackLayout>
+                                        </Border>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+
+                            <Border IsVisible="{Binding HasSelectedDayShifts}"
+                                    Padding="12" StrokeShape="RoundRectangle 10" StrokeThickness="0"
+                                    BackgroundColor="{AppThemeBinding Light=#EEF2FF, Dark=#1E2A3A}">
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="{Binding SelectedDayWageText}" IsVisible="{Binding HasCommonWage}" />
+                                    <Label Text="{Binding SelectedDayHoursText}" />
+                                    <Label Text="{Binding SelectedDayPayText}" FontSize="18" FontAttributes="Bold" />
+                                </VerticalStackLayout>
+                            </Border>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- 月份选择浮层 -->
+        <Grid IsVisible="{Binding IsMonthPickerOpen}"
+              BackgroundColor="#66000000">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Command="{Binding CloseMonthPickerCommand}" />
+            </Grid.GestureRecognizers>
+
+            <Border VerticalOptions="Center"
+                    Margin="24"
+                    Padding="16"
+                    StrokeShape="RoundRectangle 16"
+                    StrokeThickness="0"
+                    BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#1F2937}">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer />
+                </Border.GestureRecognizers>
+                <VerticalStackLayout Spacing="14">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                        <Button Text="‹" Command="{Binding PrevPickerYearCommand}" WidthRequest="44" />
+                        <Label Grid.Column="1"
+                               Text="{Binding PickerYearLabel}"
+                               FontSize="20"
+                               FontAttributes="Bold"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                        <Button Grid.Column="2" Text="›" Command="{Binding NextPickerYearCommand}" WidthRequest="44" />
+                    </Grid>
+
+                    <CollectionView ItemsSource="{Binding MonthChoices}" HeightRequest="220">
+                        <CollectionView.ItemsLayout>
+                            <GridItemsLayout Orientation="Vertical" Span="3"
+                                             HorizontalItemSpacing="8" VerticalItemSpacing="8" />
+                        </CollectionView.ItemsLayout>
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="pageModels:MonthChoiceItem">
+                                <Border StrokeShape="RoundRectangle 10"
+                                        Padding="12"
+                                        StrokeThickness="0"
+                                        BackgroundColor="{AppThemeBinding Light=#EEF2FF, Dark=#334155}">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer
+                                            Command="{Binding Source={x:Reference ScheduleRoot}, Path=BindingContext.SelectMonthCommand}"
+                                            CommandParameter="{Binding .}" />
+                                    </Border.GestureRecognizers>
+                                    <Label Text="{Binding Label}"
+                                           HorizontalTextAlignment="Center"
+                                           FontAttributes="Bold" />
+                                </Border>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+    </Grid>
+</ContentPage>

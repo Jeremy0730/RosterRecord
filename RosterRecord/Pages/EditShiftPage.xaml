@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
+             x:Class="RosterRecord.Pages.EditShiftPage"
+             x:DataType="pageModels:EditShiftPageModel"
+             Title="{Binding PageTitle}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="{StaticResource LayoutPadding}" Spacing="14">
+            <Label Text="{Binding EmployeeName}" Style="{StaticResource Title3}" />
+
+            <Label Text="{Binding DateLabel}" />
+            <DatePicker Date="{Binding Date}" />
+
+            <Label Text="{Binding StartLabel}" />
+            <TimePicker Time="{Binding StartTime}" />
+
+            <Label Text="{Binding EndLabel}" />
+            <TimePicker Time="{Binding EndTime}" />
+
+            <Label Text="{Binding LocationLabel}" />
+            <Entry Text="{Binding Location}" />
+
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Margin="0,12,0,0">
+                <Button Text="{Binding CancelLabel}"
+                        Command="{Binding CancelCommand}"
+                        BackgroundColor="{AppThemeBinding Light=#E5E7EB, Dark=#374151}"
+                        TextColor="{AppThemeBinding Light=#111827, Dark=#F9FAFB}" />
+                <Button Grid.Column="1"
+                        Text="{Binding SaveLabel}"
+                        Command="{Binding SaveCommand}"
+                        IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}" />
+            </Grid>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

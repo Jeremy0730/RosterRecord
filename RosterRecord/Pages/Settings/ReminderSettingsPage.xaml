@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
+             x:Class="RosterRecord.Pages.Settings.ReminderSettingsPage"
+             x:Name="ReminderSettingsRoot"
+             x:DataType="pageModels:SettingsPageModel"
+             Title="{Binding Loc.SettingsCatReminders}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="{StaticResource LayoutPadding}" Spacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Label Text="{Binding Loc.ReminderEnabled}"
+                       VerticalOptions="Center"
+                       LineBreakMode="TailTruncation" />
+                <Switch Grid.Column="1"
+                        IsToggled="{Binding ReminderEnabled, Mode=TwoWay}"
+                        VerticalOptions="Center" />
+            </Grid>
+
+            <Label Text="{Binding Loc.ReminderSection}" Style="{StaticResource Title3}" Margin="0,8,0,0" />
+            <CollectionView ItemsSource="{Binding ReminderRules}">
+                <CollectionView.EmptyView>
+                    <Label Text="{Binding Loc.ReminderEmpty}" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="pageModels:ReminderRuleItem">
+                        <Grid Padding="0,6" ColumnDefinitions="*,Auto">
+                            <Label Text="{Binding Summary}" VerticalOptions="Center" />
+                            <Button Grid.Column="1"
+                                    Text="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.Loc.ReminderDelete}"
+                                    Command="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.RemoveReminderCommand}"
+                                    CommandParameter="{Binding .}"
+                                    Padding="12,4" />
+                        </Grid>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+
+            <Picker ItemsSource="{Binding ReminderTypeOptions}"
+                    SelectedItem="{Binding SelectedReminderTypeOption}" />
+
+            <TimePicker Time="{Binding NewReminderTime, Mode=TwoWay}" Format="HH:mm"
+                        IsVisible="{Binding IsNewReminderDayBefore}" />
+
+            <Label Text="{Binding ReminderScheduleHint}"
+                   FontSize="12"
+                   LineBreakMode="WordWrap"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
+            <VerticalStackLayout IsVisible="{Binding IsNewReminderDayBefore, Converter={StaticResource InvertedBoolConverter}}"
+                                 Spacing="6">
+                <Label Text="{Binding Loc.ReminderMinutesHint}" FontSize="12" />
+                <Entry Text="{Binding NewReminderMinutesText}" Keyboard="Numeric" />
+            </VerticalStackLayout>
+
+            <Button Text="{Binding Loc.ReminderAdd}" Command="{Binding AddReminderCommand}" />
+
+            <BoxView HeightRequest="1"
+                     Color="{AppThemeBinding Light={StaticResource Gray300}, Dark={StaticResource Gray600}}"
+                     Margin="0,12,0,4" />
+
+            <Label Text="{Binding Loc.TelegramSection}" Style="{StaticResource Title3}" />
+            <Label Text="{Binding Loc.TelegramHint}"
+                   FontSize="12"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Label Text="{Binding Loc.TelegramEnabled}"
+                       VerticalOptions="Center"
+                       LineBreakMode="TailTruncation" />
+                <Switch Grid.Column="1"
+                        IsToggled="{Binding TelegramReminderEnabled}"
+                        VerticalOptions="Center" />
+            </Grid>
+
+            <CollectionView ItemsSource="{Binding TelegramBots}">
+                <CollectionView.EmptyView>
+                    <Label Text="{Binding Loc.TelegramEmpty}" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="pageModels:TelegramBotItem">
+                        <Border StrokeShape="RoundRectangle 10"
+                                Padding="12"
+                                Margin="0,0,0,10"
+                                BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#2A2A2A}">
+                            <VerticalStackLayout Spacing="8">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                    <Entry Text="{Binding Label}"
+                                           Placeholder="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.Loc.TelegramBotLabel}" />
+                                    <Switch Grid.Column="1"
+                                            IsToggled="{Binding IsEnabled}"
+                                            VerticalOptions="Center" />
+                                </Grid>
+                                <Entry Text="{Binding BotToken}"
+                                       Placeholder="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.Loc.TelegramBotToken}" />
+                                <Entry Text="{Binding ChatId}"
+                                       Placeholder="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.Loc.TelegramChatId}" />
+                                <Button Text="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.Loc.TelegramRemoveBot}"
+                                        Command="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.RemoveTelegramBotCommand}"
+                                        CommandParameter="{Binding .}"
+                                        HorizontalOptions="End"
+                                        Padding="12,4" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+
+            <Label Text="{Binding Loc.TelegramAddBot}" Style="{StaticResource Body1Strong}" Margin="0,4,0,0" />
+            <Entry Text="{Binding NewTelegramBotLabel}"
+                   Placeholder="{Binding Loc.TelegramBotLabel}" />
+            <Entry Text="{Binding NewTelegramBotToken}"
+                   Placeholder="{Binding Loc.TelegramBotToken}" />
+            <Entry Text="{Binding NewTelegramChatId}"
+                   Placeholder="{Binding Loc.TelegramChatId}" />
+            <Button Text="{Binding Loc.TelegramAddBot}" Command="{Binding AddTelegramBotCommand}" />
+
+            <Button Text="{Binding Loc.TelegramTest}"
+                    Command="{Binding TestTelegramCommand}"
+                    Margin="0,4,0,0" />
+
+            <Button Text="{Binding Loc.SaveSettings}" Command="{Binding SaveCommand}" Margin="0,12,0,0" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

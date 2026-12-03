@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
+             x:Class="RosterRecord.Pages.SettingsPage"
+             x:Name="SettingsHub"
+             x:DataType="pageModels:SettingsPageModel"
+             Title="{Binding Loc.SettingsTitle}">
+
+    <CollectionView ItemsSource="{Binding MenuItems}"
+                    Margin="{StaticResource LayoutPadding}"
+                    SelectionMode="None">
+        <CollectionView.ItemTemplate>
+            <DataTemplate x:DataType="pageModels:SettingsMenuItem">
+                <Border StrokeShape="RoundRectangle 12"
+                        Padding="16"
+                        Margin="0,0,0,10"
+                        BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#2A2A2A}">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer
+                            Command="{Binding Source={x:Reference SettingsHub}, Path=BindingContext.OpenSectionCommand}"
+                            CommandParameter="{Binding Section}" />
+                    </Border.GestureRecognizers>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="{Binding Title}" FontSize="18" />
+                            <Label Text="{Binding Subtitle}"
+                                   FontSize="13"
+                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+                        </VerticalStackLayout>
+                        <Label Grid.Column="1" Text="›" FontSize="22" VerticalOptions="Center" />
+                    </Grid>
+                </Border>
+            </DataTemplate>
+        </CollectionView.ItemTemplate>
+    </CollectionView>
+</ContentPage>

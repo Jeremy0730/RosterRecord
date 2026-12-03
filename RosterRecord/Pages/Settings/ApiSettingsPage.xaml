@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
+             x:Class="RosterRecord.Pages.Settings.ApiSettingsPage"
+             x:DataType="pageModels:SettingsPageModel"
+             Title="{Binding Loc.SettingsCatApi}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="{StaticResource LayoutPadding}" Spacing="14">
+            <Label Text="{Binding Loc.GeminiKey}" />
+            <Entry Text="{Binding GeminiApiKey}" Placeholder="API Key" />
+            <Label Text="{Binding Loc.GeminiHint}"
+                   FontSize="12"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
+            <Label Text="{Binding Loc.GeminiModel}" Margin="0,8,0,0" />
+            <Entry Text="{Binding GeminiModel}" Placeholder="gemini-3.1-flash-lite" />
+            <Label Text="{Binding Loc.GeminiModelHint}"
+                   FontSize="12"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
+            <Button Text="{Binding Loc.SaveSettings}" Command="{Binding SaveCommand}" Margin="0,12,0,0" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>
