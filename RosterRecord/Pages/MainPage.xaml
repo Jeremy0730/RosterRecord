@@ -65,7 +65,7 @@
                                     </VerticalStackLayout>
                                     <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="2"
                                                          HorizontalOptions="End">
-                                        <Label Text="{Binding PlainTimeRange}"
+                                        <Label Text="{Binding TimeRange}"
                                                HorizontalTextAlignment="End"
                                                TextColor="{Binding PrimaryTextColor}" />
                                         <Label Text="{Binding BreakDisplay}"
