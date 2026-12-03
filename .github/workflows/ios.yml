@@ -81,6 +81,7 @@ jobs:
             echo "Matching Xcode not usable, falling back to $XCODE without version validation"
             echo "EXTRA_BUILD_ARGS=-p:ValidateXcodeVersion=false" >> "$GITHUB_ENV"
           fi
+          XCODE=$(realpath "$XCODE")  # Xcode_26.6.0.app etc. are symlinks; xcodebuild -sdk breaks on them
           echo "Using $XCODE"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           sudo xcodebuild -runFirstLaunch || true  # non-default Xcodes on the image are not initialized
@@ -102,6 +103,7 @@ jobs:
           [ -n "$NEED" ] || exit 1
           XCODE=$(ls -d /Applications/Xcode_${NEED}.app /Applications/Xcode_${NEED}.*.app 2>/dev/null | sort -V | tail -1)
           if [ -z "$XCODE" ]; then echo "Runner has no Xcode $NEED"; exit 1; fi
+          XCODE=$(realpath "$XCODE")
           echo "Retrying with $XCODE (pack requires Xcode $NEED)"
           # Build servers / MSBuild nodes cache the Xcode path from the first attempt.
           dotnet build-server shutdown || true
