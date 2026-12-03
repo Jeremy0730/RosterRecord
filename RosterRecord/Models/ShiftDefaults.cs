@@ -17,6 +17,8 @@ public static class ShiftDefaults
 public static class ShiftEndTimeSource
 {
     public const string Estimated = "estimated";
+    /// <summary>End time printed on the roster (not a default, not yet confirmed by a punch).</summary>
+    public const string Rostered = "rostered";
     public const string Clock = "clock";
     public const string Manual = "manual";
 }
