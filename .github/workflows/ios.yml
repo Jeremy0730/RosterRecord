@@ -36,9 +36,33 @@ jobs:
           cat global.json
           dotnet --version
 
-      - name: Install MAUI iOS workload
+      # The newest iOS workload often needs a newer Xcode than the runner has (e.g. 27.2 vs 26.6).
+      # Pick the newest iOS workload manifest whose major.minor matches an Xcode installed on the runner.
+      - name: Install MAUI iOS workload matching runner Xcode
         run: |
-          dotnet workload install maui-ios
+          XCODES=$(for x in /Applications/Xcode_*.app; do
+                     [ -d "$x/Contents/Developer/Platforms/iPhoneOS.platform" ] || continue
+                     basename "$x" .app | sed -E 's/^Xcode_([0-9]+)\.([0-9]+).*/\1.\2/'
+                   done | sort -u)
+          echo "Usable Xcode versions:"; echo "$XCODES"
+          MANIFESTS=$(curl -fsSL https://api.nuget.org/v3-flatcontainer/microsoft.net.sdk.ios.manifest-10.0.100/index.json \
+                      | tr -d '[]" \n' | tr ',' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          IOS_MANIFEST=""
+          for v in $MANIFESTS; do
+            mm=$(echo "$v" | cut -d. -f1-2)
+            echo "$XCODES" | grep -qx "$mm" && IOS_MANIFEST="$v"
+          done
+          if [ -z "$IOS_MANIFEST" ]; then
+            echo "No iOS workload matches runner Xcode; installing latest"
+            dotnet workload install maui-ios
+          else
+            echo "Using iOS workload manifest $IOS_MANIFEST"
+            echo "IOS_PACK_MM=$(echo "$IOS_MANIFEST" | cut -d. -f1-2)" >> "$GITHUB_ENV"
+            dotnet workload config --update-mode manifests
+            echo "{\"microsoft.net.sdk.ios\": \"$IOS_MANIFEST/10.0.100\"}" > rollback.json
+            cat rollback.json
+            dotnet workload install maui-ios --from-rollback-file rollback.json
+          fi
           dotnet workload list
 
       # .NET for iOS requires one specific Xcode (e.g. pack net10.0_26.2 -> Xcode 26.2).
@@ -48,7 +72,7 @@ jobs:
           echo "Available:"; ls -d /Applications/Xcode_*.app
           PACK=$(ls -d "$DOTNET_ROOT"/packs/Microsoft.iOS.Sdk.net10.0_*/* 2>/dev/null | sort -V | tail -1)
           echo "iOS pack: $PACK"
-          NEED=$(echo "$PACK" | sed -E 's|.*Microsoft.iOS.Sdk.net10.0_([0-9]+\.[0-9]+)/.*|\1|')
+          NEED=${IOS_PACK_MM:-$(echo "$PACK" | sed -E 's|.*Microsoft.iOS.Sdk.net10.0_([0-9]+\.[0-9]+)/.*|\1|')}
           echo "Needs Xcode $NEED"
           XCODE=$(ls -d /Applications/Xcode_${NEED}.app /Applications/Xcode_${NEED}.*.app 2>/dev/null | sort -V | tail -1)
           if [ -z "$XCODE" ] || [ ! -d "$XCODE/Contents/Developer/Platforms/iPhoneOS.platform" ]; then
