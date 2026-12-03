@@ -61,6 +61,6 @@ public class AppSettings
     /// <summary>Preferred Gemini vision model id, e.g. gemini-3.1-flash-lite.</summary>
     public string GeminiModelId { get; set; } = "gemini-3.1-flash-lite";
 
-    /// <summary>每周开始日；厨房班表固定周五（周五至周四为一周）。</summary>
-    public DayOfWeek WeekStartDay { get; set; } = DayOfWeek.Friday;
+    /// <summary>每周开始日；销售班表固定周一（周一至周日为一周），见 <see cref="WeekConfig"/>。</summary>
+    public DayOfWeek WeekStartDay { get; set; } = WeekConfig.StartDay;
 }

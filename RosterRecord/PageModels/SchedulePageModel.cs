@@ -242,7 +242,7 @@ public partial class SchedulePageModel : ObservableObject
             var settings = await _settingsRepository.GetAsync();
             _formatService.Apply(settings);
             _loc.SetLanguage(settings.Language);
-            ApplyLabels(DayOfWeek.Friday);
+            ApplyLabels(WeekConfig.StartDay);
 
             _suppress = true;
             Employees = await _employeeRepository.ListAsync();
@@ -273,7 +273,7 @@ public partial class SchedulePageModel : ObservableObject
         }
     }
 
-    private void ApplyLabels(DayOfWeek weekStartDay = DayOfWeek.Friday)
+    private void ApplyLabels(DayOfWeek weekStartDay = WeekConfig.StartDay)
     {
         PageTitle = _loc.T("schedule_title");
         WhoPickerTitle = _loc.T("current_employee");
@@ -466,7 +466,7 @@ public partial class SchedulePageModel : ObservableObject
             var shiftDates = _monthShifts.Select(s => s.Date.Date).ToHashSet();
 
             var settings = await _settingsRepository.GetAsync();
-            const DayOfWeek weekStartDay = DayOfWeek.Friday;
+            const DayOfWeek weekStartDay = WeekConfig.StartDay;
             WeekdayHeaders = BuildWeekdayHeaders(weekStartDay);
 
             var offset = ((int)monthStart.DayOfWeek - (int)weekStartDay + 7) % 7;
