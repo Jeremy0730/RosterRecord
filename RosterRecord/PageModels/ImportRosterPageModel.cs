@@ -111,6 +111,19 @@ public partial class ImportRosterPageModel : ObservableObject
     [ObservableProperty]
     private string _rosterSectionLabel = string.Empty;
 
+    /// <summary>0 = this week, 1 = next week. Rosters carry no dates, so this picks the week to save into.</summary>
+    [ObservableProperty]
+    private int _weekIndex = 1;
+
+    [ObservableProperty]
+    private List<string> _weekOptions = [];
+
+    [ObservableProperty]
+    private string _periodLabel = string.Empty;
+
+    [ObservableProperty]
+    private string _periodPickerTitle = string.Empty;
+
     public ImportRosterPageModel(
         GeminiRosterVisionService geminiService,
         RosterParserService parserService,
@@ -151,7 +164,11 @@ public partial class ImportRosterPageModel : ObservableObject
             // Keep the in-progress import week; resetting it while a roster is loaded
             // would make Save clear the wrong week.
             if (_allShifts.Count == 0)
-                SelectedDate = AlignDateToDayOfWeek(DateTime.Today, WeekConfig.StartDay);
+            {
+                WeekIndex = 1;
+                HasDetectedDate = false;
+                SelectedDate = PickerWeekStart();
+            }
             _suppressDateAlignment = false;
             UpdateDetectedPeriodText();
         }
@@ -168,6 +185,10 @@ public partial class ImportRosterPageModel : ObservableObject
         return date.Date.AddDays(-diff);
     }
 
+    /// <summary>Monday of this week or next week, per <see cref="WeekIndex"/>.</summary>
+    private DateTime PickerWeekStart() =>
+        RosterParserService.GetWeekStart(DateTime.Today, WeekIndex == 1, WeekConfig.StartDay);
+
     [RelayCommand]
     private Task AppearingAsync() => OnAppearingAsync();
 
@@ -181,6 +202,16 @@ public partial class ImportRosterPageModel : ObservableObject
         SaveLabel = _loc.T("import_save");
         EmptyPreviewText = _loc.T("import_preview_empty");
         RosterSectionLabel = _loc.T("import_roster_section");
+        PeriodLabel = _loc.T("import_period");
+        PeriodPickerTitle = _loc.T("schedule_period");
+
+        List<string> weekOptions = [_loc.T("this_week"), _loc.T("next_week")];
+        if (!weekOptions.SequenceEqual(WeekOptions))
+        {
+            var keep = WeekIndex is 0 or 1 ? WeekIndex : 1;
+            WeekOptions = weekOptions;
+            WeekIndex = keep;
+        }
 
         var currentSelectedDay = SelectedDayOfWeekOption?.Day;
         DayOfWeekOptions =
@@ -286,7 +317,7 @@ public partial class ImportRosterPageModel : ObservableObject
             }
             else
             {
-                SelectedDate = AlignDateToDayOfWeek(SelectedDate, WeekConfig.StartDay);
+                SelectedDate = PickerWeekStart();
                 HasDetectedDate = false;
             }
 
@@ -368,6 +399,16 @@ public partial class ImportRosterPageModel : ObservableObject
     }
 
     partial void OnSelectedEmployeeChanged(string? value) => RefreshPreview();
+
+    partial void OnWeekIndexChanged(int value)
+    {
+        if (value is not (0 or 1))
+            return;
+
+        HasDetectedDate = false;
+        SelectedDate = PickerWeekStart();
+        UpdateDetectedPeriodText();
+    }
 
     partial void OnSelectedDateChanged(DateTime value)
     {

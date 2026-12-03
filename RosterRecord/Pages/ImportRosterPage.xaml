@@ -18,6 +18,16 @@
             </Border>
             <Button Text="{Binding PickImageLabel}" Command="{Binding PickImageCommand}" />
 
+            <VerticalStackLayout Spacing="4">
+                <Label Text="{Binding PeriodLabel}" Style="{StaticResource Title3}" />
+                <Picker Title="{Binding PeriodPickerTitle}"
+                        ItemsSource="{Binding WeekOptions}"
+                        SelectedIndex="{Binding WeekIndex}" />
+                <Label Text="{Binding DetectedPeriodText}"
+                       FontSize="13"
+                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+            </VerticalStackLayout>
+
             <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
 
             <VerticalStackLayout Spacing="6" IsVisible="{Binding HasEmployees}">
