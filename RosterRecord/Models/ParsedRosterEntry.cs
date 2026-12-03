@@ -47,10 +47,10 @@ public class ParsedRosterEntry
             else if (IsEndEstimated && EndTime.HasValue)
                 timeStr += " (默认4小时)";
 
-            var typePrefix = !string.IsNullOrWhiteSpace(ShiftTypeBadge) ? $"{ShiftTypeBadge} " : string.Empty;
+            // Sales rosters have no lunch/dinner split, so no AM/PM badge; show the store instead.
             var locPrefix = !string.IsNullOrWhiteSpace(Location) ? $"{Location}  " : string.Empty;
 
-            return $"{typePrefix}{locPrefix}{timeStr}";
+            return $"{locPrefix}{timeStr}";
         }
     }
 
