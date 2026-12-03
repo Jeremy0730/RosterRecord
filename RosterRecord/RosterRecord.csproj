@@ -34,7 +34,7 @@
 		<Authors>workingman</Authors>
 
 		<!-- App Identifier -->
-		<ApplicationId>com.workingman.rosterrecord</ApplicationId>
+		<ApplicationId>com.workingman.rosterrecord.sales</ApplicationId>
 
 		<!-- Versions: PackageVersion must be identical for every TFM or NuGet restore fails (NU1105). -->
 		<Version>1.4.0</Version>
