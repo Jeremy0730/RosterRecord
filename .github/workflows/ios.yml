@@ -17,20 +17,30 @@ jobs:
     env:
       PROJECT: RosterRecord/RosterRecord.csproj
       TFM: net10.0-ios
+      # Must match the Xcode required by the installed .NET for iOS workload.
+      XCODE_VERSION: "26.0"
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: 1
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Select newest Xcode
+      # .NET for iOS is pinned to one Xcode version (error otherwise: "requires Xcode X").
+      # Prefer the matching Xcode; if the runner doesn't have it, use the newest and skip the check.
+      - name: Select Xcode matching .NET for iOS
         run: |
-          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Available:"; ls -d /Applications/Xcode_*.app
+          XCODE=$(ls -d /Applications/Xcode_${XCODE_VERSION}.app /Applications/Xcode_${XCODE_VERSION}.*.app 2>/dev/null | sort -V | head -1)
+          if [ -z "$XCODE" ]; then
+            XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+            echo "Xcode $XCODE_VERSION not found, falling back to $XCODE without version validation"
+            echo "EXTRA_BUILD_ARGS=-p:ValidateXcodeVersion=false" >> "$GITHUB_ENV"
+          fi
           echo "Using $XCODE"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
 
@@ -47,6 +57,7 @@ jobs:
           -p:RuntimeIdentifier=ios-arm64
           -p:EnableCodeSigning=false
           -p:BuildIpa=false
+          $EXTRA_BUILD_ARGS
 
       - name: Package .ipa
         run: |
@@ -58,7 +69,7 @@ jobs:
           (cd out && zip -qry RosterRecord-unsigned.ipa Payload)
           ls -lh out/*.ipa
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: RosterRecord-unsigned-ipa
           path: out/RosterRecord-unsigned.ipa
