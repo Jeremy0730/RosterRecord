@@ -123,8 +123,8 @@ public class GeminiRosterVisionService
             2. In each row, walk the 7 day groups left → right. For every group whose name cell is filled,
                output one shift with that name, that store, that day, and the Start / End from the SAME group.
                Never pair a name with the times of the neighbouring day group, and never move a shift to another row.
-            3. Copy times EXACTLY as printed including AM/PM, e.g. "9:00 AM", "12:00 PM", "5:30 PM".
-               Do not convert them; the app converts. "12:00 PM" is noon.
+            3. Copy times as printed including AM/PM, but WITHOUT seconds: "9:00:00 AM" → "9:00 AM",
+               "5:30:00 PM" → "5:30 PM". Do not convert to 24-hour; the app converts. "12:00 PM" is noon.
             4. Names: copy as printed (normally one first name). Similar names are DIFFERENT people:
                "Jeff" ≠ "Jeffrey", "Rene" ≠ "Rachel". Do not merge or correct names.
             5. The same person may work several days, several stores, or twice on the same day — output every shift.
@@ -844,7 +844,9 @@ public class GeminiRosterVisionService
         {
             var match = Regex.Match(
                 candidate,
-                @"(?:(?<day>\d{1,2})?(?<wd>Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Mon|Tue|Wed|Thu|Fri|Sat|Sun|Mo|Tu|We|Th|Fr|Sa|Su))?(?<h>\d{1,2})[:.](?<m>\d{2})\s*(?<ap>[AaPp])\.?\s*[Mm]?",
+                // (?<![\d:]) stops "9:00:00 AM" being read from the middle as "00:00 AM" (= 00:00 / 12:00);
+                // (?::\d{2})? accepts the optional seconds Excel-style rosters show.
+                @"(?:(?<day>\d{1,2})?(?<wd>Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Mon|Tue|Wed|Thu|Fri|Sat|Sun|Mo|Tu|We|Th|Fr|Sa|Su))?(?<![\d:])(?<h>\d{1,2})[:.](?<m>\d{2})(?::\d{2})?\s*(?<ap>[AaPp])\.?\s*[Mm]?",
                 RegexOptions.IgnoreCase);
             if (!match.Success)
                 continue;

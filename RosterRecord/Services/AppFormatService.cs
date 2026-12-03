@@ -72,18 +72,14 @@ public class AppFormatService
         var zh = _settings.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
         if (shift.EndTime.HasValue)
         {
-            var range = FormatTimeRange(shift.StartTime, shift.EndTime.Value);
-            shift.PlainTimeRange = range;
-            shift.TimeRange = shift.IsEndEstimated
-                ? (zh ? $"{range} · 估" : $"{range} · est.")
-                : range;
+            // No "估 / est." marker anywhere: sales times are shown as rostered.
+            shift.TimeRange = FormatTimeRange(shift.StartTime, shift.EndTime.Value);
         }
         else
         {
             shift.TimeRange = zh
                 ? $"{FormatTime(shift.StartTime)} (待更新)"
                 : $"{FormatTime(shift.StartTime)} (TBD)";
-            shift.PlainTimeRange = shift.TimeRange;
         }
 
         var paid = ShiftPayCalculator.GetPaidDuration(shift, _settings.UnpaidBreakRules);
