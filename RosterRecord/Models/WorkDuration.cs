@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace RosterRecord.Models;
 
 /// <summary>
-/// Worked time as hours:minutes, matching punch-card totals such as 4:02 or 5:30.
+/// Worked time as hours:minutes, e.g. 4:02 or 8:30.
 /// </summary>
 public static class WorkDuration
 {

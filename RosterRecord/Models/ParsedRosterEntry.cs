@@ -11,8 +11,6 @@ public class ParsedRosterEntry
     public string ShiftType { get; set; } = string.Empty; // "AM", "PM", or empty
     public DateTime? SpecificDate { get; set; }
     public bool IsEndEstimated { get; set; } = true;
-    public bool IsClockAdjusted { get; set; }
-    public bool IsPunchCreated { get; set; }
     public bool IsOff => !StartTime.HasValue;
 
     public string ShiftTypeDisplay => ShiftType.ToUpperInvariant() switch
@@ -40,11 +38,7 @@ public class ParsedRosterEntry
                 ? $"{StartTime:hh\\:mm} - {EndTime:hh\\:mm}"
                 : $"{StartTime:hh\\:mm} (待更新)";
 
-            if (IsPunchCreated)
-                timeStr += " (临时加时)";
-            else if (IsClockAdjusted)
-                timeStr += " (已打卡)";
-            else if (IsEndEstimated && EndTime.HasValue)
+            if (IsEndEstimated && EndTime.HasValue)
                 timeStr += " (默认4小时)";
 
             // Sales rosters have no lunch/dinner split, so no AM/PM badge; show the store instead.

@@ -39,7 +39,7 @@ public class RosterBackupService
         Path.Combine(FileSystem.AppDataDirectory, "auto-backups");
 
     /// <summary>
-    /// Writes a local auto backup before roster/punch saves, keeping only the newest <see cref="MaxAutoBackups"/>.
+    /// Writes a local auto backup before roster saves, keeping only the newest <see cref="MaxAutoBackups"/>.
     /// </summary>
     public async Task CreateAutoBackupAsync(CancellationToken cancellationToken = default)
     {

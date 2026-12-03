@@ -11,12 +11,10 @@ public class Shift
     public TimeSpan? EndTime { get; set; }
     public DateTime WeekStart { get; set; }
 
-    /// <summary>estimated (roster default 4h), clock (punch screenshot), or manual.</summary>
+    /// <summary>estimated (default 4h), rostered (printed on the roster), or manual (edited).</summary>
     public string EndTimeSource { get; set; } = ShiftEndTimeSource.Estimated;
 
     public bool IsEndEstimated => EndTimeSource == ShiftEndTimeSource.Estimated;
-
-    public bool IsClockAdjusted => EndTimeSource == ShiftEndTimeSource.Clock;
 
     /// <summary>Imported or overridden hourly rate; 0 = use app wage rules.</summary>
     public decimal HourlyWage { get; set; }
