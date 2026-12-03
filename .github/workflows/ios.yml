@@ -46,7 +46,8 @@ jobs:
                    done | sort -u)
           echo "Usable Xcode versions:"; echo "$XCODES"
           MANIFESTS=$(curl -fsSL https://api.nuget.org/v3-flatcontainer/microsoft.net.sdk.ios.manifest-10.0.100/index.json \
-                      | tr -d '[]" \n' | tr ',' '\n' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+                      | jq -r '.versions[]' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+          echo "iOS manifests on NuGet: $(echo $MANIFESTS | tr '\n' ' ')"
           IOS_MANIFEST=""
           for v in $MANIFESTS; do
             mm=$(echo "$v" | cut -d. -f1-2)
