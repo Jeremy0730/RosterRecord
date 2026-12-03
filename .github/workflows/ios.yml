@@ -83,6 +83,7 @@ jobs:
           fi
           echo "Using $XCODE"
           sudo xcode-select -s "$XCODE/Contents/Developer"
+          sudo xcodebuild -runFirstLaunch || true  # non-default Xcodes on the image are not initialized
           xcodebuild -version
 
       # Only build the iOS target so Android/Windows workloads are not needed.
@@ -107,6 +108,7 @@ jobs:
           pkill -f MSBuild.dll || true
           sudo xcode-select -s "$XCODE/Contents/Developer"
           export DEVELOPER_DIR="$XCODE/Contents/Developer"
+          sudo xcodebuild -runFirstLaunch || true  # non-default Xcodes on the image are not initialized
           xcodebuild -version
           ls "$DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/SDKs/" || true
           EXTRA_BUILD_ARGS=""
