@@ -79,8 +79,8 @@ public class RosterParserService
 
         return fromElements
             .Concat(fromText)
-            .GroupBy(NormalizeName)
-            .Select(g => g.OrderByDescending(n => n.Length).First())
+            .GroupBy(n => EmployeeNameMatching.FirstNameKey(n))
+            .Select(g => g.Aggregate(EmployeeNameMatching.PreferCanonical)!)
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -89,85 +89,89 @@ public class RosterParserService
         ExtractShiftsFromText(ocrText)
             .Select(s => s.EmployeeName)
             .Where(n => !string.IsNullOrWhiteSpace(n))
-            .GroupBy(NormalizeName)
-            .Select(g => g.OrderByDescending(n => n.Length).First())
+            .GroupBy(n => EmployeeNameMatching.FirstNameKey(n))
+            .Select(g => g.Aggregate(EmployeeNameMatching.PreferCanonical)!)
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
     public List<ParsedRosterEntry> ParseForEmployee(OcrResult ocrResult, string employeeName)
     {
-        var normalizedTarget = NormalizeName(employeeName);
-
-        var fromElements = FilterForEmployee(ExtractShiftsFromElements(ocrResult.Elements), normalizedTarget);
+        var fromElements = FilterForEmployee(ExtractShiftsFromElements(ocrResult.Elements), employeeName);
         if (fromElements.Count > 0)
             return OrderByWeek(fromElements);
 
-        var fromText = FilterForEmployee(ExtractShiftsFromText(GetBestText(ocrResult)), normalizedTarget);
+        var fromText = FilterForEmployee(ExtractShiftsFromText(GetBestText(ocrResult)), employeeName);
         if (fromText.Count > 0)
             return OrderByWeek(fromText);
 
-        return ParseLegacyRowFormats(GetBestText(ocrResult), normalizedTarget);
+        return ParseLegacyRowFormats(GetBestText(ocrResult), employeeName);
     }
 
     public List<ParsedRosterEntry> ParseForEmployee(string ocrText, string employeeName)
     {
-        var normalizedTarget = NormalizeName(employeeName);
-        var fromText = FilterForEmployee(ExtractShiftsFromText(ocrText), normalizedTarget);
+        var fromText = FilterForEmployee(ExtractShiftsFromText(ocrText), employeeName);
         if (fromText.Count > 0)
             return OrderByWeek(fromText);
 
-        return ParseLegacyRowFormats(ocrText, normalizedTarget);
+        return ParseLegacyRowFormats(ocrText, employeeName);
     }
 
-    private static List<ParsedRosterEntry> FilterForEmployee(IEnumerable<ParsedRosterEntry> shifts, string normalizedTarget) =>
+    private static List<ParsedRosterEntry> FilterForEmployee(IEnumerable<ParsedRosterEntry> shifts, string employeeName) =>
         shifts
-            .Where(s =>
-            {
-                var name = NormalizeName(s.EmployeeName);
-                return name.Equals(normalizedTarget, StringComparison.OrdinalIgnoreCase)
-                       || name.Contains(normalizedTarget, StringComparison.OrdinalIgnoreCase)
-                       || normalizedTarget.Contains(name, StringComparison.OrdinalIgnoreCase);
-            })
-            .GroupBy(s => s.DayOfWeek)
+            .Where(s => EmployeeNameMatching.Matches(s.EmployeeName, employeeName))
+            .GroupBy(s => (s.WeekNumber, s.DayOfWeek, s.StartTime?.Hours, s.StartTime?.Minutes, s.ShiftType))
             .Select(g => g.First())
             .ToList();
 
-    private static List<ParsedRosterEntry> OrderByWeek(IEnumerable<ParsedRosterEntry> entries) =>
-        entries.OrderBy(e => ((int)e.DayOfWeek + 6) % 7).ToList();
+    private static List<ParsedRosterEntry> OrderByWeek(IEnumerable<ParsedRosterEntry> entries, DayOfWeek weekStartDay = DayOfWeek.Friday) =>
+        entries
+            .OrderBy(e => e.WeekNumber)
+            .ThenBy(e => ((int)e.DayOfWeek - (int)weekStartDay + 7) % 7)
+            .ThenBy(e => e.StartTime ?? TimeSpan.Zero)
+            .ToList();
 
     public List<Shift> ToShifts(
         IEnumerable<ParsedRosterEntry> entries,
         Employee employee,
-        DateTime weekStart)
+        DateTime weekStart,
+        DayOfWeek weekStartDay = DayOfWeek.Friday)
     {
         var shifts = new List<Shift>();
 
         foreach (var entry in entries.Where(e => !e.IsOff))
         {
-            // Prefer the real date printed on the roster; fall back to the chosen week.
-            var date = entry.Date?.Date ?? GetDateForDay(weekStart, entry.DayOfWeek);
+            var targetWeekStart = entry.WeekNumber > 1 ? weekStart.AddDays((entry.WeekNumber - 1) * 7) : weekStart;
+            var date = entry.SpecificDate ?? GetDateForDay(targetWeekStart, entry.DayOfWeek, weekStartDay);
+            var endTime = entry.EndTime ?? entry.StartTime!.Value.Add(ShiftDefaults.Duration);
+            var shiftWeekStart = entry.SpecificDate.HasValue
+                ? GetWeekStart(date, false, weekStartDay)
+                : targetWeekStart.Date;
+
             shifts.Add(new Shift
             {
                 EmployeeId = employee.Id,
                 EmployeeName = employee.Name,
                 Location = entry.Location ?? string.Empty,
-                Date = date,
+                Date = date.Date,
                 StartTime = entry.StartTime!.Value,
-                EndTime = entry.EndTime!.Value,
-                WeekStart = entry.Date.HasValue ? GetWeekStart(date, false) : weekStart.Date
+                EndTime = endTime,
+                WeekStart = shiftWeekStart,
+                EndTimeSource = entry.IsClockAdjusted
+                    ? ShiftEndTimeSource.Clock
+                    : ShiftEndTimeSource.Estimated
             });
         }
 
         return shifts;
     }
 
-    public static DateTime GetWeekStart(DateTime reference, bool nextWeek)
+    public static DateTime GetWeekStart(DateTime reference, bool nextWeek, DayOfWeek weekStartDay = DayOfWeek.Friday)
     {
         var date = reference.Date;
         if (nextWeek)
             date = date.AddDays(7);
 
-        var diff = ((int)date.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+        var diff = ((int)date.DayOfWeek - (int)weekStartDay + 7) % 7;
         return date.AddDays(-diff);
     }
 
@@ -227,9 +231,16 @@ public class RosterParserService
 
                 if (day.HasValue)
                 {
+                    var employeeName = EmployeeNameMatching.NormalizeRecognizedName(name);
+                    if (string.IsNullOrWhiteSpace(employeeName))
+                    {
+                        i = afterEnd;
+                        continue;
+                    }
+
                     result.Add(new ParsedRosterEntry
                     {
-                        EmployeeName = name,
+                        EmployeeName = employeeName,
                         DayOfWeek = day.Value,
                         StartTime = start,
                         EndTime = end
@@ -360,9 +371,13 @@ public class RosterParserService
             if (start is null || end is null)
                 continue;
 
+            var employeeName = EmployeeNameMatching.NormalizeRecognizedName(CollapseSpaces(rawName));
+            if (string.IsNullOrWhiteSpace(employeeName))
+                continue;
+
             list.Add(new ParsedRosterEntry
             {
-                EmployeeName = CollapseSpaces(rawName),
+                EmployeeName = employeeName,
                 StartTime = start,
                 EndTime = end
             });
@@ -630,8 +645,17 @@ public class RosterParserService
         return false;
     }
 
-    private static bool IsEmployeeLine(string line, string employeeName) =>
-        NormalizeName(line).Contains(employeeName, StringComparison.OrdinalIgnoreCase);
+    private static bool IsEmployeeLine(string line, string employeeName)
+    {
+        if (EmployeeNameMatching.Matches(line, employeeName))
+            return true;
+
+        var first = EmployeeNameMatching.FirstName(employeeName);
+        if (string.IsNullOrEmpty(first))
+            return false;
+
+        return NormalizeName(line).Contains(EmployeeNameMatching.Compact(first), StringComparison.OrdinalIgnoreCase);
+    }
 
     private static bool ContainsDayKeyword(string line) =>
         DayMap.Keys.Any(k => line.Contains(k, StringComparison.OrdinalIgnoreCase));
@@ -731,10 +755,10 @@ public class RosterParserService
         return null;
     }
 
-    private static DateTime GetDateForDay(DateTime weekStart, DayOfWeek day)
+    private static DateTime GetDateForDay(DateTime weekStart, DayOfWeek day, DayOfWeek weekStartDay = DayOfWeek.Friday)
     {
         var monday = weekStart.Date;
-        var offset = ((int)day - (int)DayOfWeek.Monday + 7) % 7;
+        var offset = ((int)day - (int)weekStartDay + 7) % 7;
         return monday.AddDays(offset);
     }
 

@@ -25,7 +25,7 @@
                 </Border>
 
                 <Label Text="{Binding RangeStartLabel}" Style="{StaticResource Body1Strong}" />
-                <DatePicker Date="{Binding RangeStart}" />
+                <DatePicker Date="{Binding RangeStart}" MinimumDate="2000-01-01" />
 
                 <Label Text="{Binding PeriodLabel}" Style="{StaticResource Body1Strong}" />
                 <Picker ItemsSource="{Binding PeriodOptions}"
@@ -33,7 +33,7 @@
                         SelectedItem="{Binding SelectedPeriod}" />
 
                 <Label Text="{Binding RangeEndLabel}" Style="{StaticResource Body1Strong}" />
-                <DatePicker Date="{Binding RangeEnd}" />
+                <DatePicker Date="{Binding RangeEnd}" MinimumDate="2000-01-01" />
 
                 <Border StrokeShape="RoundRectangle 12" Padding="16"
                         BackgroundColor="{AppThemeBinding Light=#EEF2FF, Dark=#1E2A3A}">
@@ -46,10 +46,16 @@
                 </Border>
 
                 <Label Text="{Binding ShiftsSectionTitle}" Style="{StaticResource Title3}" />
-                <CollectionView ItemsSource="{Binding RangeShifts}" EmptyView="{Binding EmptyShiftsText}">
-                    <CollectionView.ItemTemplate>
+
+                <Label Text="{Binding EmptyShiftsText}"
+                       IsVisible="{Binding HasRangeShifts, Converter={StaticResource InvertedBoolConverter}}"
+                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding RangeShifts}"
+                                     Spacing="8">
+                    <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="models:Shift">
-                            <Border Margin="0,0,0,8" Padding="12" StrokeShape="RoundRectangle 8">
+                            <Border Padding="12" StrokeShape="RoundRectangle 8">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <VerticalStackLayout Spacing="2">
                                         <Label Text="{Binding DayLabel}" />
@@ -58,6 +64,9 @@
                                     </VerticalStackLayout>
                                     <VerticalStackLayout Grid.Column="1" HorizontalOptions="End" Spacing="2">
                                         <Label Text="{Binding TimeRange}" HorizontalTextAlignment="End" />
+                                        <Label Text="{Binding HoursDisplay}" FontSize="12"
+                                               IsVisible="{Binding HasHoursDisplay}"
+                                               HorizontalTextAlignment="End" />
                                         <Label Text="{Binding BreakDisplay}" FontSize="12"
                                                IsVisible="{Binding HasBreak}"
                                                HorizontalTextAlignment="End"
@@ -66,8 +75,8 @@
                                 </Grid>
                             </Border>
                         </DataTemplate>
-                    </CollectionView.ItemTemplate>
-                </CollectionView>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
             </VerticalStackLayout>
         </VerticalStackLayout>
     </ScrollView>

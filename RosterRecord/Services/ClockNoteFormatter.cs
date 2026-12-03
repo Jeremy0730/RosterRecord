@@ -7,8 +7,10 @@ public static class ClockNoteFormatter
     public static string Format(Shift shift, IReadOnlyList<UnpaidBreakRule>? breakRules)
     {
         var code = ToLocationCode(shift.Location);
-        var range = $"{FormatTime(shift.StartTime)}-{FormatTime(shift.EndTime)}";
-        var breakMinutes = UnpaidBreakRule.GetMatchedBreakMinutes(GetGrossHours(shift), breakRules);
+        var range = shift.EndTime.HasValue
+            ? $"{FormatTime(shift.StartTime)}-{FormatTime(shift.EndTime.Value)}"
+            : $"{FormatTime(shift.StartTime)} (TBD)";
+        var breakMinutes = UnpaidBreakRule.GetMatchedBreakMinutes(WorkDuration.ToHours(shift.Duration), breakRules);
 
         if (string.IsNullOrWhiteSpace(code))
             return breakMinutes > 0
@@ -40,13 +42,6 @@ public static class ClockNoteFormatter
             return "AS";
 
         return raw.ToUpperInvariant();
-    }
-
-    private static double GetGrossHours(Shift shift)
-    {
-        var start = shift.Date.Date.Add(shift.StartTime);
-        var hours = (shift.GetClockOutDateTime() - start).TotalHours;
-        return hours > 0 ? hours : 0;
     }
 
     private static string FormatTime(TimeSpan time) =>

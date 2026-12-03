@@ -7,37 +7,6 @@ using RosterRecord.Services;
 
 namespace RosterRecord.PageModels;
 
-public partial class TelegramBotItem : ObservableObject
-{
-    [ObservableProperty]
-    private bool _isEnabled = true;
-
-    [ObservableProperty]
-    private string _botToken = string.Empty;
-
-    [ObservableProperty]
-    private string _chatId = string.Empty;
-
-    [ObservableProperty]
-    private string _label = string.Empty;
-
-    public TelegramBotConfig ToConfig() => new()
-    {
-        IsEnabled = IsEnabled,
-        BotToken = BotToken.Trim(),
-        ChatId = ChatId.Trim(),
-        Label = string.IsNullOrWhiteSpace(Label) ? null : Label.Trim()
-    };
-
-    public static TelegramBotItem FromConfig(TelegramBotConfig config) => new()
-    {
-        IsEnabled = config.IsEnabled,
-        BotToken = config.BotToken,
-        ChatId = config.ChatId,
-        Label = config.Label ?? string.Empty
-    };
-}
-
 public partial class ReminderRuleItem : ObservableObject
 {
     [ObservableProperty]
@@ -92,7 +61,7 @@ public partial class UnpaidBreakRuleItem : ObservableObject
     public void Refresh(LocalizationService loc)
     {
         var op = Operator == BreakCompareOperator.GreaterThanOrEqual ? ">=" : ">";
-        Summary = string.Format(loc.T("unpaid_break_summary"), op, AfterHours.ToString("0.##"), BreakMinutes);
+        Summary = string.Format(loc.T("unpaid_break_summary"), op, WorkDuration.FormatHours(AfterHours), BreakMinutes);
     }
 
     public UnpaidBreakRule ToRule() => new()
@@ -125,6 +94,57 @@ public partial class PublicHolidayItem : ObservableObject
     };
 }
 
+public partial class TelegramBotItem : ObservableObject
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+
+    [ObservableProperty]
+    private string _label = string.Empty;
+
+    [ObservableProperty]
+    private string _botToken = string.Empty;
+
+    [ObservableProperty]
+    private string _chatId = string.Empty;
+
+    [ObservableProperty]
+    private bool _enabled = true;
+
+    public string TokenMasked
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(BotToken))
+                return "Token: —";
+            var t = BotToken.Trim();
+            if (t.Length <= 8)
+                return $"Token: {t}";
+            return $"Token: {t[..4]}…{t[^4..]}";
+        }
+    }
+
+    public string ChatIdDisplay =>
+        string.IsNullOrWhiteSpace(ChatId) ? "Chat ID: —" : $"Chat ID: {ChatId}";
+
+    public TelegramBotConfig ToConfig() => new()
+    {
+        Id = string.IsNullOrWhiteSpace(Id) ? Guid.NewGuid().ToString("N") : Id,
+        Label = Label?.Trim() ?? string.Empty,
+        BotToken = BotToken?.Trim() ?? string.Empty,
+        ChatId = ChatId?.Trim() ?? string.Empty,
+        Enabled = Enabled
+    };
+
+    public static TelegramBotItem FromConfig(TelegramBotConfig config) => new()
+    {
+        Id = string.IsNullOrWhiteSpace(config.Id) ? Guid.NewGuid().ToString("N") : config.Id,
+        Label = config.Label ?? string.Empty,
+        BotToken = config.BotToken ?? string.Empty,
+        ChatId = config.ChatId ?? string.Empty,
+        Enabled = config.Enabled
+    };
+}
+
 public sealed class SettingsMenuItem
 {
     public SettingsMenuItem(string section, string title, string subtitle)
@@ -144,7 +164,7 @@ public partial class SettingsPageModel : ObservableObject
     private readonly SettingsRepository _settingsRepository;
     private readonly EmployeeRepository _employeeRepository;
     private readonly ShiftReminderService _reminderService;
-    private readonly TelegramNotificationService _telegramService;
+    private readonly TelegramNotificationService _telegram;
     private readonly RosterBackupService _backupService;
     private readonly AppFormatService _formatService;
     private readonly LocalizationService _loc;
@@ -198,7 +218,7 @@ public partial class SettingsPageModel : ObservableObject
     private string? _selectedBreakCompareOption;
 
     [ObservableProperty]
-    private string _newBreakAfterHoursText = "5";
+    private string _newBreakAfterHoursText = "5:00";
 
     [ObservableProperty]
     private string _newBreakMinutesText = "30";
@@ -222,13 +242,13 @@ public partial class SettingsPageModel : ObservableObject
     private ObservableCollection<TelegramBotItem> _telegramBots = [];
 
     [ObservableProperty]
+    private string _newTelegramBotLabel = string.Empty;
+
+    [ObservableProperty]
     private string _newTelegramBotToken = string.Empty;
 
     [ObservableProperty]
     private string _newTelegramChatId = string.Empty;
-
-    [ObservableProperty]
-    private string _newTelegramBotLabel = string.Empty;
 
     [ObservableProperty]
     private ObservableCollection<ReminderRuleItem> _reminderRules = [];
@@ -260,7 +280,7 @@ public partial class SettingsPageModel : ObservableObject
     private string _geminiApiKey = string.Empty;
 
     [ObservableProperty]
-    private string _geminiModel = GeminiRosterVisionService.DefaultModelId;
+    private string _selectedGeminiModel = GeminiRosterVisionService.DefaultModelId;
 
     [ObservableProperty]
     private bool _isBusy;
@@ -293,7 +313,7 @@ public partial class SettingsPageModel : ObservableObject
         SettingsRepository settingsRepository,
         EmployeeRepository employeeRepository,
         ShiftReminderService reminderService,
-        TelegramNotificationService telegramService,
+        TelegramNotificationService telegram,
         RosterBackupService backupService,
         AppFormatService formatService,
         LocalizationService loc,
@@ -302,7 +322,7 @@ public partial class SettingsPageModel : ObservableObject
         _settingsRepository = settingsRepository;
         _employeeRepository = employeeRepository;
         _reminderService = reminderService;
-        _telegramService = telegramService;
+        _telegram = telegram;
         _backupService = backupService;
         _formatService = formatService;
         _loc = loc;
@@ -356,7 +376,7 @@ public partial class SettingsPageModel : ObservableObject
                     .Select(ToBreakItem));
             RefreshAllBreakSummaries();
             SelectedBreakCompareOption = BreakCompareOptions.FirstOrDefault();
-            NewBreakAfterHoursText = "5";
+            NewBreakAfterHoursText = "5:00";
             NewBreakMinutesText = "30";
             SelectedDateFormat = DateFormatOptions.Contains(settings.DateFormat)
                 ? settings.DateFormat
@@ -368,10 +388,11 @@ public partial class SettingsPageModel : ObservableObject
                 ? "简体中文"
                 : "English";
 
+
             ReminderEnabled = settings.ReminderEnabled;
             TelegramReminderEnabled = settings.TelegramReminderEnabled;
             TelegramBots = new ObservableCollection<TelegramBotItem>(
-                settings.TelegramBots.Select(TelegramBotItem.FromConfig));
+                (settings.TelegramBots ?? []).Select(TelegramBotItem.FromConfig));
             ReminderRules = new ObservableCollection<ReminderRuleItem>(
                 settings.ReminderRules.Select(ToItem));
             RefreshAllRuleSummaries();
@@ -391,9 +412,9 @@ public partial class SettingsPageModel : ObservableObject
             HolidayImportYearText = DateTime.Today.Year.ToString();
 
             GeminiApiKey = settings.GeminiApiKey ?? string.Empty;
-            GeminiModel = string.IsNullOrWhiteSpace(settings.GeminiModel)
+            SelectedGeminiModel = string.IsNullOrWhiteSpace(settings.GeminiModelId)
                 ? GeminiRosterVisionService.DefaultModelId
-                : settings.GeminiModel;
+                : settings.GeminiModelId.Trim();
 
             var employees = await _employeeRepository.ListAsync();
             var names = employees.Select(e => e.Name).ToList();
@@ -626,22 +647,23 @@ public partial class SettingsPageModel : ObservableObject
 
         TelegramBots.Add(new TelegramBotItem
         {
-            IsEnabled = true,
+            Label = NewTelegramBotLabel.Trim(),
             BotToken = NewTelegramBotToken.Trim(),
             ChatId = NewTelegramChatId.Trim(),
-            Label = NewTelegramBotLabel.Trim()
+            Enabled = true
         });
-
+        NewTelegramBotLabel = string.Empty;
         NewTelegramBotToken = string.Empty;
         NewTelegramChatId = string.Empty;
-        NewTelegramBotLabel = string.Empty;
+        await PersistReminderSettingsAsync();
     }
 
     [RelayCommand]
-    private void RemoveTelegramBot(TelegramBotItem? item)
+    private async Task RemoveTelegramBotAsync(TelegramBotItem? item)
     {
         if (item is null) return;
         TelegramBots.Remove(item);
+        await PersistReminderSettingsAsync();
     }
 
     [RelayCommand]
@@ -649,42 +671,41 @@ public partial class SettingsPageModel : ObservableObject
     {
         try
         {
-            var bots = TelegramBots.Select(b => b.ToConfig()).ToList();
-            var activeBots = bots
-                .Where(b => b.IsEnabled &&
-                            !string.IsNullOrWhiteSpace(b.BotToken) &&
-                            !string.IsNullOrWhiteSpace(b.ChatId))
-                .ToList();
+            IsBusy = true;
+            var settings = await _settingsRepository.GetAsync();
+            ApplyTelegramFields(settings);
+            await _settingsRepository.SaveAsync(settings);
 
-            if (activeBots.Count == 0)
+            var bots = TelegramBots.Select(b => b.ToConfig()).Where(b => b.Enabled).ToList();
+            if (!TelegramReminderEnabled || bots.Count == 0)
             {
                 await Shell.Current.DisplayAlertAsync(_loc.T("tip"), _loc.T("telegram_test_need_enable"), "OK");
                 return;
             }
 
-            var result = await _telegramService.SendReminderAsync(
+            var result = await _telegram.SendReminderAsync(
                 _loc.T("telegram_test_title"),
                 _loc.T("telegram_test_body"),
-                true,
-                activeBots);
+                bots);
 
-            if (result.AllSucceeded)
+            if (result.Succeeded <= 0)
             {
-                await Shell.Current.DisplayAlertAsync(_loc.T("saved_ok"), _loc.T("telegram_test_sent"), "OK");
+                await Shell.Current.DisplayAlertAsync(
+                    _loc.T("tip"),
+                    string.Format(_loc.T("telegram_test_fail"), result.LastError ?? string.Empty),
+                    "OK");
                 return;
             }
 
-            var detail = result.Errors.Count > 0
-                ? string.Join("\n", result.Errors)
-                : _loc.T("telegram_test_need_enable");
-            await Shell.Current.DisplayAlertAsync(
-                _loc.T("tip"),
-                string.Format(_loc.T("telegram_test_fail"), detail),
-                "OK");
+            await Shell.Current.DisplayAlertAsync(_loc.T("saved_ok"), _loc.T("telegram_test_sent"), "OK");
         }
         catch (Exception ex)
         {
             _errorHandler.HandleError(ex);
+        }
+        finally
+        {
+            IsBusy = false;
         }
     }
 
@@ -707,6 +728,7 @@ public partial class SettingsPageModel : ObservableObject
             settings.ReminderRules = rules;
             settings.ReminderTime = rules.FirstOrDefault(r => r.Type == ReminderRuleType.DayBeforeAtTime)?.TimeOfDay
                                     ?? settings.ReminderTime;
+            ApplyTelegramFields(settings);
             await _settingsRepository.SaveAsync(settings);
 
             if (ReminderEnabled)
@@ -721,30 +743,25 @@ public partial class SettingsPageModel : ObservableObject
         }
     }
 
-    public async Task RefreshReminderScheduleHintAsync()
-    {
-        try
-        {
-            var schedule = await _reminderService.RescheduleAllAsync();
-            ReminderScheduleHint = FormatReminderScheduleHint(schedule);
-        }
-        catch (Exception ex)
-        {
-            _errorHandler.HandleError(ex);
-        }
-    }
-
     private string FormatReminderScheduleHint(ReminderScheduleResult result)
     {
         if (!ReminderEnabled)
             return string.Empty;
 
-        if (result.ScheduledCount <= 0 || result.NextNotifyAt is null)
-            return _loc.T("reminder_none_scheduled");
+        if (result.ScheduledCount > 0 && result.NextNotifyAt is not null)
+        {
+            var when = result.NextNotifyAt.Value.LocalDateTime;
+            var whenText = $"{_formatService.FormatDate(when)} {_formatService.FormatTime(when.TimeOfDay)}";
+            return string.Format(_loc.T("reminder_schedule_hint"), result.ScheduledCount, whenText);
+        }
 
-        var when = result.NextNotifyAt.Value.LocalDateTime;
-        var whenText = $"{_formatService.FormatDate(when)} {_formatService.FormatTime(when.TimeOfDay)}";
-        return string.Format(_loc.T("reminder_schedule_hint"), result.ScheduledCount, whenText);
+        return _loc.T("reminder_none_scheduled");
+    }
+
+    private void ApplyTelegramFields(AppSettings settings)
+    {
+        settings.TelegramReminderEnabled = TelegramReminderEnabled;
+        settings.TelegramBots = TelegramBots.Select(b => b.ToConfig()).ToList();
     }
 
     [RelayCommand]
@@ -776,8 +793,9 @@ public partial class SettingsPageModel : ObservableObject
     [RelayCommand]
     private void AddUnpaidBreak()
     {
-        if (!double.TryParse(NewBreakAfterHoursText, out var hours) || hours < 0)
-            hours = 5;
+        if (!WorkDuration.TryParse(NewBreakAfterHoursText, out var threshold) || threshold < TimeSpan.Zero)
+            threshold = TimeSpan.FromHours(5);
+        var hours = WorkDuration.ToHours(threshold);
         if (!int.TryParse(NewBreakMinutesText, out var minutes) || minutes < 0)
             minutes = 30;
 
@@ -951,9 +969,10 @@ public partial class SettingsPageModel : ObservableObject
                 PublicHolidays = PublicHolidays.Select(h => h.ToHoliday(region)).OrderBy(h => h.Date).ToList(),
                 CurrentEmployeeName = currentName,
                 GeminiApiKey = string.IsNullOrWhiteSpace(GeminiApiKey) ? null : GeminiApiKey.Trim(),
-                GeminiModel = string.IsNullOrWhiteSpace(GeminiModel)
+                GeminiModelId = string.IsNullOrWhiteSpace(SelectedGeminiModel)
                     ? GeminiRosterVisionService.DefaultModelId
-                    : GeminiModel.Trim()
+                    : SelectedGeminiModel.Trim(),
+                WeekStartDay = DayOfWeek.Friday
             };
 
             await _settingsRepository.SaveAsync(settings);

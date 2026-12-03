@@ -2,13 +2,16 @@ namespace RosterRecord.Models;
 
 public static class ShiftPayCalculator
 {
-    public static double GetPaidHours(Shift shift, IReadOnlyList<UnpaidBreakRule>? rules)
+    public static TimeSpan GetPaidDuration(Shift shift, IReadOnlyList<UnpaidBreakRule>? rules)
     {
         if (shift.PaidHours > 0)
-            return shift.PaidHours;
+            return WorkDuration.FromHours(shift.PaidHours);
 
-        return UnpaidBreakRule.GetPaidHours(shift.Hours, rules);
+        return UnpaidBreakRule.GetPaidDuration(shift.Duration, rules);
     }
+
+    public static double GetPaidHours(Shift shift, IReadOnlyList<UnpaidBreakRule>? rules) =>
+        WorkDuration.ToHours(GetPaidDuration(shift, rules));
 
     public static decimal GetHourlyRate(Shift shift, decimal weekdayWage, Func<DateTime, decimal, decimal> resolveHourlyWage)
     {
@@ -24,8 +27,8 @@ public static class ShiftPayCalculator
         IReadOnlyList<UnpaidBreakRule>? rules,
         Func<DateTime, decimal, decimal> resolveHourlyWage)
     {
-        var hours = GetPaidHours(shift, rules);
+        var hours = GetPaidDuration(shift, rules);
         var rate = GetHourlyRate(shift, weekdayWage, resolveHourlyWage);
-        return (decimal)hours * rate;
+        return (decimal)WorkDuration.ToHours(hours) * rate;
     }
 }

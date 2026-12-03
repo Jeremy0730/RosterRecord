@@ -16,7 +16,7 @@ public partial class ReminderSettingsPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        // Do not RescheduleAll on every open — that re-syncs Reminder Server and can freeze the UI.
         await _model.LoadAsync();
-        await _model.RefreshReminderScheduleHintAsync();
     }
 }

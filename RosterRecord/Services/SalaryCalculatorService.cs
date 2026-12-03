@@ -25,7 +25,9 @@ public class SalaryCalculatorService
     public async Task<SalarySummary> GetWeekSummaryAsync(int employeeId, DateTime weekStart)
     {
         var employee = (await _employeeRepository.ListAsync()).FirstOrDefault(e => e.Id == employeeId);
-        var shifts = await _shiftRepository.GetByEmployeeWeekAsync(employeeId, weekStart.Date);
+        var from = weekStart.Date;
+        var to = from.AddDays(6);
+        var shifts = await _shiftRepository.GetByEmployeeRangeAsync(employeeId, from, to);
         var weekdayWage = employee?.HourlyWage ?? _formatService.Current.DefaultHourlyWage;
 
         return BuildSummary(
@@ -81,13 +83,13 @@ public class SalaryCalculatorService
     private SalarySummary BuildSummary(string periodLabel, List<Shift> shifts, decimal weekdayWage)
     {
         decimal totalPay = 0;
-        double totalHours = 0;
+        var totalDuration = TimeSpan.Zero;
         var rules = _formatService.Current.UnpaidBreakRules;
 
         foreach (var shift in shifts)
         {
-            var paidHours = ShiftPayCalculator.GetPaidHours(shift, rules);
-            totalHours += paidHours;
+            var paid = ShiftPayCalculator.GetPaidDuration(shift, rules);
+            totalDuration += paid;
             totalPay += ShiftPayCalculator.GetPay(shift, weekdayWage, rules, _formatService.ResolveHourlyWage);
         }
 
@@ -95,7 +97,7 @@ public class SalaryCalculatorService
         {
             PeriodLabel = periodLabel,
             ShiftCount = shifts.Count,
-            TotalHours = totalHours,
+            TotalDuration = totalDuration,
             HourlyWage = weekdayWage,
             TotalPay = totalPay
         };

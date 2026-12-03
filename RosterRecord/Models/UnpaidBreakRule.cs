@@ -31,14 +31,19 @@ public class UnpaidBreakRule
             _ => false
         };
 
-    public static double GetPaidHours(double grossHours, IReadOnlyList<UnpaidBreakRule>? rules)
+    public static TimeSpan GetPaidDuration(TimeSpan gross, IReadOnlyList<UnpaidBreakRule>? rules)
     {
-        var breakMinutes = GetMatchedBreakMinutes(grossHours, rules);
+        var rounded = WorkDuration.RoundToMinutes(gross);
+        var breakMinutes = GetMatchedBreakMinutes(WorkDuration.ToHours(rounded), rules);
         if (breakMinutes <= 0)
-            return Math.Max(0, grossHours);
+            return rounded;
 
-        return Math.Max(0, grossHours - breakMinutes / 60.0);
+        var paid = rounded - TimeSpan.FromMinutes(breakMinutes);
+        return paid > TimeSpan.Zero ? paid : TimeSpan.Zero;
     }
+
+    public static double GetPaidHours(double grossHours, IReadOnlyList<UnpaidBreakRule>? rules) =>
+        WorkDuration.ToHours(GetPaidDuration(WorkDuration.FromHours(grossHours), rules));
 
     public static int GetMatchedBreakMinutes(double grossHours, IReadOnlyList<UnpaidBreakRule>? rules)
     {

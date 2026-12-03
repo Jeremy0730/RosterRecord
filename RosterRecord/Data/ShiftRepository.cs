@@ -37,6 +37,7 @@ public class ShiftRepository
 
         await EnsureLocationColumnAsync(connection);
         await EnsurePayColumnsAsync(connection);
+        await EnsureEndTimeSourceColumnAsync(connection);
         _initialized = true;
     }
 
@@ -66,6 +67,15 @@ public class ShiftRepository
         }
     }
 
+    private static async Task EnsureEndTimeSourceColumnAsync(SqliteConnection connection)
+    {
+        if (await HasColumnAsync(connection, "EndTimeSource")) return;
+
+        var alter = connection.CreateCommand();
+        alter.CommandText = "ALTER TABLE Shift ADD COLUMN EndTimeSource TEXT NOT NULL DEFAULT 'estimated';";
+        await alter.ExecuteNonQueryAsync();
+    }
+
     private static async Task<bool> HasColumnAsync(SqliteConnection connection, string columnName)
     {
         var check = connection.CreateCommand();
@@ -90,8 +100,8 @@ public class ShiftRepository
         {
             var cmd = connection.CreateCommand();
             cmd.CommandText = """
-                INSERT INTO Shift (EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours)
-                VALUES (@employeeId, @employeeName, @location, @date, @start, @end, @weekStart, @hourlyWage, @paidHours);
+                INSERT INTO Shift (EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours, EndTimeSource)
+                VALUES (@employeeId, @employeeName, @location, @date, @start, @end, @weekStart, @hourlyWage, @paidHours, @endTimeSource);
                 """;
             BindShiftParams(cmd, shift);
             await cmd.ExecuteNonQueryAsync();
@@ -111,26 +121,6 @@ public class ShiftRepository
         await cmd.ExecuteNonQueryAsync();
     }
 
-    /// <summary>Deletes an employee's shifts whose date is within [start, end] (inclusive).</summary>
-    public async Task DeleteRangeAsync(int employeeId, DateTime start, DateTime end)
-    {
-        await InitAsync();
-        await using var connection = new SqliteConnection(Constants.DatabasePath);
-        await connection.OpenAsync();
-
-        var cmd = connection.CreateCommand();
-        cmd.CommandText = """
-            DELETE FROM Shift
-            WHERE EmployeeId = @employeeId
-              AND date(Date) >= date(@start)
-              AND date(Date) <= date(@end);
-            """;
-        cmd.Parameters.AddWithValue("@employeeId", employeeId);
-        cmd.Parameters.AddWithValue("@start", ToDateKey(start));
-        cmd.Parameters.AddWithValue("@end", ToDateKey(end));
-        await cmd.ExecuteNonQueryAsync();
-    }
-
     public async Task<Shift?> GetByIdAsync(int id)
     {
         await InitAsync();
@@ -139,7 +129,7 @@ public class ShiftRepository
 
         var cmd = connection.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours
+            SELECT Id, EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours, EndTimeSource
             FROM Shift WHERE Id = @id;
             """;
         cmd.Parameters.AddWithValue("@id", id);
@@ -178,7 +168,8 @@ public class ShiftRepository
                     EndTime = @end,
                     WeekStart = @weekStart,
                     HourlyWage = @hourlyWage,
-                    PaidHours = @paidHours
+                    PaidHours = @paidHours,
+                    EndTimeSource = @endTimeSource
                 WHERE Id = @id;
                 """;
             cmd.Parameters.AddWithValue("@id", shift.Id);
@@ -189,8 +180,8 @@ public class ShiftRepository
 
         var insert = connection.CreateCommand();
         insert.CommandText = """
-            INSERT INTO Shift (EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours)
-            VALUES (@employeeId, @employeeName, @location, @date, @start, @end, @weekStart, @hourlyWage, @paidHours);
+            INSERT INTO Shift (EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours, EndTimeSource)
+            VALUES (@employeeId, @employeeName, @location, @date, @start, @end, @weekStart, @hourlyWage, @paidHours, @endTimeSource);
             SELECT last_insert_rowid();
             """;
         BindShiftParams(insert, shift);
@@ -205,10 +196,12 @@ public class ShiftRepository
         cmd.Parameters.AddWithValue("@location", shift.Location ?? string.Empty);
         cmd.Parameters.AddWithValue("@date", ToDateKey(shift.Date));
         cmd.Parameters.AddWithValue("@start", shift.StartTime.ToString());
-        cmd.Parameters.AddWithValue("@end", shift.EndTime.ToString());
+        cmd.Parameters.AddWithValue("@end", (shift.EndTime ?? shift.StartTime.Add(ShiftDefaults.Duration)).ToString());
         cmd.Parameters.AddWithValue("@weekStart", ToDateKey(shift.WeekStart));
         cmd.Parameters.AddWithValue("@hourlyWage", (double)shift.HourlyWage);
         cmd.Parameters.AddWithValue("@paidHours", shift.PaidHours);
+        cmd.Parameters.AddWithValue("@endTimeSource",
+            string.IsNullOrWhiteSpace(shift.EndTimeSource) ? ShiftEndTimeSource.Estimated : shift.EndTimeSource);
     }
 
     public async Task<List<Shift>> GetByEmployeeWeekAsync(int employeeId, DateTime weekStart)
@@ -219,7 +212,7 @@ public class ShiftRepository
 
         var cmd = connection.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours
+            SELECT Id, EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours, EndTimeSource
             FROM Shift
             WHERE EmployeeId = @employeeId AND date(WeekStart) = date(@weekStart)
             ORDER BY Date, StartTime;
@@ -239,7 +232,7 @@ public class ShiftRepository
         var toDate = fromDate.AddDays(days);
         var cmd = connection.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours
+            SELECT Id, EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours, EndTimeSource
             FROM Shift
             WHERE EmployeeId = @employeeId
               AND date(Date) >= date(@fromDate)
@@ -261,7 +254,7 @@ public class ShiftRepository
 
         var cmd = connection.CreateCommand();
         cmd.CommandText = """
-            SELECT Id, EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours
+            SELECT Id, EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours, EndTimeSource
             FROM Shift
             WHERE EmployeeId = @employeeId
               AND date(Date) >= date(@start)
@@ -294,7 +287,10 @@ public class ShiftRepository
                 EndTime = TimeSpan.Parse(reader.GetString(6)),
                 WeekStart = DateTime.Parse(reader.GetString(7)).Date,
                 HourlyWage = reader.FieldCount > 8 && !reader.IsDBNull(8) ? (decimal)reader.GetDouble(8) : 0,
-                PaidHours = reader.FieldCount > 9 && !reader.IsDBNull(9) ? reader.GetDouble(9) : 0
+                PaidHours = reader.FieldCount > 9 && !reader.IsDBNull(9) ? reader.GetDouble(9) : 0,
+                EndTimeSource = reader.FieldCount > 10 && !reader.IsDBNull(10)
+                    ? reader.GetString(10)
+                    : ShiftEndTimeSource.Estimated
             });
         }
 

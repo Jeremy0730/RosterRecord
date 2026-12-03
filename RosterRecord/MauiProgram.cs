@@ -56,7 +56,7 @@ public static class MauiProgram
 #endif
 
         builder.Services.AddSingleton<IOcrService>(OcrPlugin.Default);
-        builder.Services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromSeconds(90) });
+        builder.Services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromSeconds(120) });
         builder.Services.AddSingleton<GeminiRosterVisionService>();
         builder.Services.AddSingleton<EmployeeRepository>();
         builder.Services.AddSingleton<ShiftRepository>();
@@ -64,6 +64,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<AppFormatService>();
         builder.Services.AddSingleton<LocalizationService>();
         builder.Services.AddSingleton<RosterParserService>();
+        builder.Services.AddSingleton<PunchRecordService>();
         builder.Services.AddSingleton<SalaryCalculatorService>();
         builder.Services.AddSingleton<RosterBackupService>();
         builder.Services.AddSingleton<TelegramNotificationService>();
@@ -99,8 +100,7 @@ public static class MauiProgram
         Routing.RegisterRoute("settings-api", typeof(ApiSettingsPage));
 
         var app = builder.Build();
-        // Subscribe to notification events during CreateMauiApp so Telegram still sends
-        // when a scheduled alarm starts the process before any page is created.
+        // Ensure reminder service is constructed during startup for local channel setup.
         _ = app.Services.GetRequiredService<ShiftReminderService>();
         return app;
     }

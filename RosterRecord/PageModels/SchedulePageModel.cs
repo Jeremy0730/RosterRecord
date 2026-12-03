@@ -242,7 +242,7 @@ public partial class SchedulePageModel : ObservableObject
             var settings = await _settingsRepository.GetAsync();
             _formatService.Apply(settings);
             _loc.SetLanguage(settings.Language);
-            ApplyLabels();
+            ApplyLabels(DayOfWeek.Friday);
 
             _suppress = true;
             Employees = await _employeeRepository.ListAsync();
@@ -273,7 +273,7 @@ public partial class SchedulePageModel : ObservableObject
         }
     }
 
-    private void ApplyLabels()
+    private void ApplyLabels(DayOfWeek weekStartDay = DayOfWeek.Friday)
     {
         PageTitle = _loc.T("schedule_title");
         WhoPickerTitle = _loc.T("current_employee");
@@ -284,11 +284,43 @@ public partial class SchedulePageModel : ObservableObject
         LegendShift = _loc.T("stats_legend_shift");
         DayDetailTitle = _loc.T("stats_day_detail");
         PickMonthHint = _loc.T("schedule_pick_month");
-        WeekdayHeaders = _loc.IsChinese
-            ? ["一", "二", "三", "四", "五", "六", "日"]
-            : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        WeekdayHeaders = BuildWeekdayHeaders(weekStartDay);
         RefreshMonthChoices();
         PickerYearLabel = PickerYear.ToString();
+    }
+
+    private List<string> BuildWeekdayHeaders(DayOfWeek weekStartDay)
+    {
+        var headers = new List<string>(7);
+        for (var i = 0; i < 7; i++)
+        {
+            var day = (DayOfWeek)(((int)weekStartDay + i) % 7);
+            var header = _loc.IsChinese
+                ? day switch
+                {
+                    DayOfWeek.Monday => "一",
+                    DayOfWeek.Tuesday => "二",
+                    DayOfWeek.Wednesday => "三",
+                    DayOfWeek.Thursday => "四",
+                    DayOfWeek.Friday => "五",
+                    DayOfWeek.Saturday => "六",
+                    DayOfWeek.Sunday => "日",
+                    _ => day.ToString()[..1]
+                }
+                : day switch
+                {
+                    DayOfWeek.Monday => "Mon",
+                    DayOfWeek.Tuesday => "Tue",
+                    DayOfWeek.Wednesday => "Wed",
+                    DayOfWeek.Thursday => "Thu",
+                    DayOfWeek.Friday => "Fri",
+                    DayOfWeek.Saturday => "Sat",
+                    DayOfWeek.Sunday => "Sun",
+                    _ => day.ToString()[..3]
+                };
+            headers.Add(header);
+        }
+        return headers;
     }
 
     private void RefreshMonthChoices()
@@ -433,7 +465,11 @@ public partial class SchedulePageModel : ObservableObject
                 SelectedEmployee.Id, monthStart, monthEnd);
             var shiftDates = _monthShifts.Select(s => s.Date.Date).ToHashSet();
 
-            var offset = ((int)monthStart.DayOfWeek + 6) % 7;
+            var settings = await _settingsRepository.GetAsync();
+            const DayOfWeek weekStartDay = DayOfWeek.Friday;
+            WeekdayHeaders = BuildWeekdayHeaders(weekStartDay);
+
+            var offset = ((int)monthStart.DayOfWeek - (int)weekStartDay + 7) % 7;
             var gridStart = monthStart.AddDays(-offset);
             var previousSelected = _selectTodayOnRebuild ? DateTime.Today : SelectedDay?.Date.Date;
             _selectTodayOnRebuild = false;
@@ -525,7 +561,7 @@ public partial class SchedulePageModel : ObservableObject
             : _formatService.Current.DefaultHourlyWage;
         var rules = _formatService.Current.UnpaidBreakRules;
 
-        double totalPaidHours = 0;
+        var totalPaid = TimeSpan.Zero;
         decimal totalPay = 0;
         decimal? commonRate = null;
         var rows = new List<ScheduleDayShiftItem>();
@@ -534,9 +570,9 @@ public partial class SchedulePageModel : ObservableObject
         {
             _formatService.ApplyDisplay(shift);
             var rate = ShiftPayCalculator.GetHourlyRate(shift, weekdayWage, _formatService.ResolveHourlyWage);
-            var paidHours = ShiftPayCalculator.GetPaidHours(shift, rules);
+            var paid = ShiftPayCalculator.GetPaidDuration(shift, rules);
             var pay = ShiftPayCalculator.GetPay(shift, weekdayWage, rules, _formatService.ResolveHourlyWage);
-            totalPaidHours += paidHours;
+            totalPaid += paid;
             totalPay += pay;
             commonRate = commonRate is null ? rate : (commonRate == rate ? rate : null);
 
@@ -548,14 +584,14 @@ public partial class SchedulePageModel : ObservableObject
                 BreakDisplay = shift.BreakDisplay,
                 HasBreak = shift.HasBreak,
                 WageText = $"{_loc.T("hourly_rate")}: ¥{rate:F2}",
-                HoursText = $"{_loc.T("hours")}: {paidHours:F1}",
+                HoursText = $"{_loc.T("hours")}: {_formatService.FormatWorkedHours(paid)}",
                 PayText = $"{_loc.T("pay")}: ¥{pay:F2}"
             });
         }
 
         SelectedDayShifts = rows;
         HasSelectedDayShifts = true;
-        SelectedDayHoursText = $"{_loc.T("hours")}: {totalPaidHours:F1}";
+        SelectedDayHoursText = $"{_loc.T("hours")}: {_formatService.FormatWorkedHours(totalPaid)}";
         if (commonRate is decimal rateOnly)
         {
             HasCommonWage = true;

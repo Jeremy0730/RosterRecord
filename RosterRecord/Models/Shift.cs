@@ -8,8 +8,15 @@ public class Shift
     public string Location { get; set; } = string.Empty;
     public DateTime Date { get; set; }
     public TimeSpan StartTime { get; set; }
-    public TimeSpan EndTime { get; set; }
+    public TimeSpan? EndTime { get; set; }
     public DateTime WeekStart { get; set; }
+
+    /// <summary>estimated (roster default 4h), clock (punch screenshot), or manual.</summary>
+    public string EndTimeSource { get; set; } = ShiftEndTimeSource.Estimated;
+
+    public bool IsEndEstimated => EndTimeSource == ShiftEndTimeSource.Estimated;
+
+    public bool IsClockAdjusted => EndTimeSource == ShiftEndTimeSource.Clock;
 
     /// <summary>Imported or overridden hourly rate; 0 = use app wage rules.</summary>
     public decimal HourlyWage { get; set; }
@@ -17,7 +24,25 @@ public class Shift
     /// <summary>Imported paid hours; 0 = derive from shift duration and break rules.</summary>
     public double PaidHours { get; set; }
 
-    public double Hours => (EndTime - StartTime).TotalHours;
+    public TimeSpan Duration
+    {
+        get
+        {
+            var clockOut = GetClockOutDateTime();
+            if (!clockOut.HasValue)
+                return TimeSpan.Zero;
+
+            var duration = clockOut.Value - Date.Date.Add(StartTime);
+            return duration > TimeSpan.Zero ? WorkDuration.RoundToMinutes(duration) : TimeSpan.Zero;
+        }
+    }
+
+    public double Hours => Duration.TotalHours;
+
+    /// <summary>Filled by viewmodels using AppFormatService — e.g. 5:30.</summary>
+    public string HoursDisplay { get; set; } = string.Empty;
+
+    public bool HasHoursDisplay => !string.IsNullOrWhiteSpace(HoursDisplay);
 
     /// <summary>Filled by viewmodels using AppFormatService.</summary>
     public string TimeRange { get; set; } = string.Empty;
@@ -48,11 +73,15 @@ public class Shift
 
     /// <summary>
     /// Clock-out instant. Overnight shifts (end earlier than start) roll into the next calendar day.
+    /// Returns null if EndTime is not set.
     /// </summary>
-    public DateTime GetClockOutDateTime()
+    public DateTime? GetClockOutDateTime()
     {
-        var end = Date.Date.Add(EndTime);
-        if (EndTime < StartTime)
+        if (!EndTime.HasValue)
+            return null;
+
+        var end = Date.Date.Add(EndTime.Value);
+        if (EndTime.Value < StartTime)
             end = end.AddDays(1);
         return end;
     }

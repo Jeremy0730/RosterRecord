@@ -36,8 +36,10 @@
 		<!-- App Identifier -->
 		<ApplicationId>com.workingman.rosterrecord</ApplicationId>
 
-		<!-- Versions -->
-		<ApplicationDisplayVersion>1.4</ApplicationDisplayVersion>
+		<!-- Versions: PackageVersion must be identical for every TFM or NuGet restore fails (NU1105). -->
+		<Version>1.4.0</Version>
+		<PackageVersion>1.4.0</PackageVersion>
+		<ApplicationDisplayVersion>1.4.0</ApplicationDisplayVersion>
 		<ApplicationVersion>4</ApplicationVersion>
 
 		<!-- To develop, package, and publish an app to the Microsoft Store, see: https://aka.ms/MauiTemplateUnpackaged -->

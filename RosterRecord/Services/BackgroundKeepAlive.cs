@@ -11,7 +11,7 @@ internal static class BackgroundKeepAlive
             if (context.GetSystemService(Android.Content.Context.PowerService) is not Android.OS.PowerManager powerManager)
                 return Empty.Instance;
 
-            var wakeLock = powerManager.NewWakeLock(Android.OS.WakeLockFlags.Partial, "RosterRecord:Telegram");
+            var wakeLock = powerManager.NewWakeLock(Android.OS.WakeLockFlags.Partial, "RosterRecord:Reminder");
             if (wakeLock is null)
                 return Empty.Instance;
 

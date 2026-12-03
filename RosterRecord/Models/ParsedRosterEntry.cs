@@ -5,19 +5,29 @@ public class ParsedRosterEntry
     public string EmployeeName { get; set; } = string.Empty;
     public string Location { get; set; } = string.Empty;
     public DayOfWeek DayOfWeek { get; set; }
-
-    /// <summary>Concrete date read from the roster header (e.g. 04-Dec-26). Null when the roster only has weekdays.</summary>
-    public DateTime? Date { get; set; }
-
-    /// <summary>AM / PM block the shift came from, empty when unknown.</summary>
-    public string Section { get; set; } = string.Empty;
-
-    /// <summary>True when the end time was not on the roster and a default was filled in.</summary>
-    public bool EndTimeEstimated { get; set; }
-
     public TimeSpan? StartTime { get; set; }
     public TimeSpan? EndTime { get; set; }
-    public bool IsOff => !StartTime.HasValue || !EndTime.HasValue;
+    public int WeekNumber { get; set; } = 1;
+    public string ShiftType { get; set; } = string.Empty; // "AM", "PM", or empty
+    public DateTime? SpecificDate { get; set; }
+    public bool IsEndEstimated { get; set; } = true;
+    public bool IsClockAdjusted { get; set; }
+    public bool IsPunchCreated { get; set; }
+    public bool IsOff => !StartTime.HasValue;
+
+    public string ShiftTypeDisplay => ShiftType.ToUpperInvariant() switch
+    {
+        "AM" => "中午 (AM)",
+        "PM" => "晚上 (PM)",
+        _ => string.Empty
+    };
+
+    public string ShiftTypeBadge => ShiftType.ToUpperInvariant() switch
+    {
+        "AM" => "[AM 中午]",
+        "PM" => "[PM 晚上]",
+        _ => string.Empty
+    };
 
     public string DisplayText
     {
@@ -26,13 +36,21 @@ public class ParsedRosterEntry
             if (IsOff)
                 return "休息";
 
-            var range = EndTimeEstimated
-                ? $"{StartTime:hh\\:mm}-{EndTime:hh\\:mm}?"
-                : $"{StartTime:hh\\:mm}-{EndTime:hh\\:mm}";
-            var prefix = string.IsNullOrWhiteSpace(Section) ? string.Empty : $"{Section}  ";
-            return string.IsNullOrWhiteSpace(Location)
-                ? prefix + range
-                : $"{prefix}{Location}  {range}";
+            var timeStr = EndTime.HasValue
+                ? $"{StartTime:hh\\:mm} - {EndTime:hh\\:mm}"
+                : $"{StartTime:hh\\:mm} (待更新)";
+
+            if (IsPunchCreated)
+                timeStr += " (临时加时)";
+            else if (IsClockAdjusted)
+                timeStr += " (已打卡)";
+            else if (IsEndEstimated && EndTime.HasValue)
+                timeStr += " (默认4小时)";
+
+            var typePrefix = !string.IsNullOrWhiteSpace(ShiftTypeBadge) ? $"{ShiftTypeBadge} " : string.Empty;
+            var locPrefix = !string.IsNullOrWhiteSpace(Location) ? $"{Location}  " : string.Empty;
+
+            return $"{typePrefix}{locPrefix}{timeStr}";
         }
     }
 
@@ -40,7 +58,7 @@ public class ParsedRosterEntry
     {
         get
         {
-            var day = DayOfWeek switch
+            var dayName = DayOfWeek switch
             {
                 DayOfWeek.Monday => "周一",
                 DayOfWeek.Tuesday => "周二",
@@ -51,7 +69,12 @@ public class ParsedRosterEntry
                 DayOfWeek.Sunday => "周日",
                 _ => DayOfWeek.ToString()
             };
-            return Date.HasValue ? $"{Date:MM-dd} {day}" : day;
+
+            var weekPrefix = WeekNumber > 1 ? $"第{WeekNumber}周 " : string.Empty;
+            if (SpecificDate.HasValue)
+                return $"{weekPrefix}{dayName} ({SpecificDate.Value:MM/dd})";
+
+            return $"{weekPrefix}{dayName}";
         }
     }
 }

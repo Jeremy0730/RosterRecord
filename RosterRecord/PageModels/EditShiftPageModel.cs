@@ -121,7 +121,7 @@ public partial class EditShiftPageModel : ObservableObject, IQueryAttributable
                 EmployeeName = shift.EmployeeName;
                 Date = shift.Date.Date;
                 StartTime = shift.StartTime;
-                EndTime = shift.EndTime;
+                EndTime = shift.EndTime ?? shift.StartTime.Add(ShiftDefaults.Duration);
                 Location = shift.Location ?? string.Empty;
                 return;
             }
@@ -148,8 +148,8 @@ public partial class EditShiftPageModel : ObservableObject, IQueryAttributable
             _employeeId = employee.Id;
             EmployeeName = employee.Name;
             Date = DateTime.Today;
-            StartTime = new TimeSpan(9, 0, 0);
-            EndTime = new TimeSpan(17, 0, 0);
+            StartTime = ShiftDefaults.TypicalAmStart;
+            EndTime = ShiftDefaults.TypicalAmStart.Add(ShiftDefaults.Duration);
             Location = string.Empty;
         }
         catch (Exception ex)
@@ -190,7 +190,8 @@ public partial class EditShiftPageModel : ObservableObject, IQueryAttributable
         try
         {
             IsBusy = true;
-            var weekStart = RosterParserService.GetWeekStart(Date.Date, false);
+            var settings = await _settingsRepository.GetAsync();
+            var weekStart = RosterParserService.GetWeekStart(Date.Date, false, settings.WeekStartDay);
             var shift = new Shift
             {
                 Id = _shiftId,
@@ -200,7 +201,8 @@ public partial class EditShiftPageModel : ObservableObject, IQueryAttributable
                 Date = Date.Date,
                 StartTime = StartTime,
                 EndTime = EndTime,
-                WeekStart = weekStart
+                WeekStart = weekStart,
+                EndTimeSource = ShiftEndTimeSource.Manual
             };
 
             await _shiftRepository.UpsertAsync(shift);

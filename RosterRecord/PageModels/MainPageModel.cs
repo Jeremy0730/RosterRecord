@@ -35,6 +35,9 @@ public partial class MainPageModel : ObservableObject
     private List<Shift> _upcomingShifts = [];
 
     [ObservableProperty]
+    private bool _hasUpcomingShifts;
+
+    [ObservableProperty]
     private SalarySummary? _weekSummary;
 
     [ObservableProperty]
@@ -115,6 +118,7 @@ public partial class MainPageModel : ObservableObject
             _formatService.Apply(settings);
             _loc.SetLanguage(settings.Language);
             ApplyLabels();
+            await _employeeRepository.MergeDuplicateFirstNamesAsync();
 
             Today = _formatService.FormatDate(DateTime.Today);
 
@@ -127,8 +131,8 @@ public partial class MainPageModel : ObservableObject
                               ?? employees.FirstOrDefault();
             _suppressEmployeeChange = false;
 
+            // Do not RescheduleAll on every home Appearing — it can ANR/kill the app.
             await LoadEmployeeDataAsync();
-            await _reminderService.RescheduleAllAsync();
         }
         catch (Exception ex)
         {
@@ -150,7 +154,7 @@ public partial class MainPageModel : ObservableObject
         ImportLabel = _loc.T("import_roster");
         ScheduleLabel = _loc.T("view_schedule");
         SalaryLabel = _loc.T("view_salary");
-        NoEmployeeText = _loc.T("no_employee");
+        NoEmployeeText = CurrentEmployee is null ? _loc.T("no_employee") : _loc.T("schedule_empty");
         CurrentEmployeeLabel = _loc.T("current_employee");
         SelectEmployeeLabel = _loc.T("select_employee");
         EditLabel = _loc.T("shift_edit");
@@ -171,32 +175,60 @@ public partial class MainPageModel : ObservableObject
         if (CurrentEmployee is null)
         {
             UpcomingShifts = [];
+            HasUpcomingShifts = false;
             WeekSummary = null;
             HoursText = string.Empty;
             PayText = string.Empty;
             UpcomingTitle = _loc.T("upcoming");
             WeekPayTitle = _loc.T("week_pay");
+            NoEmployeeText = _loc.T("no_employee");
             return;
         }
 
+        NoEmployeeText = _loc.T("schedule_empty");
+
         var now = DateTime.Now;
-        var thisWeekStart = RosterParserService.GetWeekStart(now, false);
-        var thisWeekShifts = await _shiftRepository.GetByEmployeeWeekAsync(CurrentEmployee.Id, thisWeekStart);
-
+        var settings = await _settingsRepository.GetAsync();
+        var weekStartDay = settings.WeekStartDay;
+        var thisWeekStart = RosterParserService.GetWeekStart(now, false, weekStartDay);
         var nextWeekStart = thisWeekStart.AddDays(7);
-        IReadOnlyList<Shift> nextWeekShifts = Array.Empty<Shift>();
-        if (HomeWeekResolver.IsPastLastClockOut(thisWeekShifts, now))
-            nextWeekShifts = await _shiftRepository.GetByEmployeeWeekAsync(CurrentEmployee.Id, nextWeekStart);
 
-        var weekStart = HomeWeekResolver.ResolveDisplayWeekStart(now, thisWeekShifts, nextWeekShifts.Count > 0);
-        var showingNextWeek = weekStart == nextWeekStart;
-        var weekShifts = showingNextWeek ? nextWeekShifts : thisWeekShifts;
+        var thisWeekShifts = await _shiftRepository.GetByEmployeeRangeAsync(
+            CurrentEmployee.Id, thisWeekStart, thisWeekStart.AddDays(6));
+        var nextWeekShifts = await _shiftRepository.GetByEmployeeRangeAsync(
+            CurrentEmployee.Id, nextWeekStart, nextWeekStart.AddDays(6));
+
+        var weekStart = HomeWeekResolver.ResolveDisplayWeekStart(
+            now, thisWeekShifts, nextWeekShifts.Count > 0, weekStartDay);
+        var weekShifts = weekStart == nextWeekStart ? nextWeekShifts : thisWeekShifts;
+
+        if (weekShifts.Count == 0)
+        {
+            var nearby = await _shiftRepository.GetByEmployeeRangeAsync(
+                CurrentEmployee.Id, thisWeekStart.AddDays(-6), thisWeekStart.AddDays(20));
+            var anchor = nearby
+                .Where(s => !HomeWeekResolver.IsFinished(s, now))
+                .OrderBy(s => s.Date)
+                .ThenBy(s => s.StartTime)
+                .FirstOrDefault()
+                ?? nearby.OrderBy(s => s.Date).ThenBy(s => s.StartTime).FirstOrDefault();
+            if (anchor is not null)
+            {
+                weekStart = RosterParserService.GetWeekStart(anchor.Date, false, weekStartDay);
+                weekShifts = nearby
+                    .Where(s => RosterParserService.GetWeekStart(s.Date, false, weekStartDay) == weekStart)
+                    .ToList();
+            }
+        }
+
+        var showingNextWeek = weekStart > thisWeekStart;
 
         UpcomingTitle = showingNextWeek ? _loc.T("upcoming_next") : _loc.T("upcoming");
         WeekPayTitle = showingNextWeek ? _loc.T("week_pay_next") : _loc.T("week_pay");
         UpcomingShifts = _formatService.ApplyDisplay(weekShifts);
+        HasUpcomingShifts = UpcomingShifts.Count > 0;
         WeekSummary = await _salaryCalculator.GetWeekSummaryAsync(CurrentEmployee.Id, weekStart);
-        HoursText = $"{_loc.T("hours")}: {WeekSummary.TotalHours:F1}";
+        HoursText = $"{_loc.T("hours")}: {_formatService.FormatWorkedHours(WeekSummary.TotalDuration)}";
         PayText = $"{_loc.T("est_pay")}: ¥{WeekSummary.TotalPay:F2}";
     }
 

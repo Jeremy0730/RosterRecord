@@ -24,14 +24,14 @@
 
     <ShellContent
         x:Name="ScheduleItem"
-        Title="班表"
+        Title="班表日历"
         Icon="{StaticResource IconProjects}"
         ContentTemplate="{DataTemplate pages:SchedulePage}"
         Route="schedule" />
 
     <ShellContent
         x:Name="SalaryItem"
-        Title="统计"
+        Title="薪资统计"
         Icon="{StaticResource IconRibbon}"
         ContentTemplate="{DataTemplate pages:SalaryPage}"
         Route="salary" />
