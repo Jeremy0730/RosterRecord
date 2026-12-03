@@ -17,35 +17,48 @@ jobs:
     env:
       PROJECT: RosterRecord/RosterRecord.csproj
       TFM: net10.0-ios
-      # Must match the Xcode required by the installed .NET for iOS workload.
-      XCODE_VERSION: "26.0"
       DOTNET_CLI_TELEMETRY_OPTOUT: 1
       DOTNET_NOLOGO: 1
 
     steps:
       - uses: actions/checkout@v5
 
-      # .NET for iOS is pinned to one Xcode version (error otherwise: "requires Xcode X").
-      # Prefer the matching Xcode; if the runner doesn't have it, use the newest and skip the check.
+      - uses: actions/setup-dotnet@v5
+        id: dotnet
+        with:
+          dotnet-version: 10.0.x
+
+      # The runner also has a preinstalled .NET 11 SDK whose net10 iOS pack is old (needs Xcode 26.0).
+      # Pin the .NET 10 SDK we just installed so its newer iOS pack is used.
+      - name: Pin .NET 10 SDK
+        run: |
+          echo "{\"sdk\":{\"version\":\"${{ steps.dotnet.outputs.dotnet-version }}\",\"rollForward\":\"latestFeature\"}}" > global.json
+          cat global.json
+          dotnet --version
+
+      - name: Install MAUI iOS workload
+        run: |
+          dotnet workload install maui-ios
+          dotnet workload list
+
+      # .NET for iOS requires one specific Xcode (e.g. pack net10.0_26.2 -> Xcode 26.2).
+      # Read it from the installed pack and pick the newest matching Xcode on the runner.
       - name: Select Xcode matching .NET for iOS
         run: |
           echo "Available:"; ls -d /Applications/Xcode_*.app
-          XCODE=$(ls -d /Applications/Xcode_${XCODE_VERSION}.app /Applications/Xcode_${XCODE_VERSION}.*.app 2>/dev/null | sort -V | head -1)
-          if [ -z "$XCODE" ]; then
+          PACK=$(ls -d "$DOTNET_ROOT"/packs/Microsoft.iOS.Sdk.net10.0_*/* 2>/dev/null | sort -V | tail -1)
+          echo "iOS pack: $PACK"
+          NEED=$(echo "$PACK" | sed -E 's|.*Microsoft.iOS.Sdk.net10.0_([0-9]+\.[0-9]+)/.*|\1|')
+          echo "Needs Xcode $NEED"
+          XCODE=$(ls -d /Applications/Xcode_${NEED}.app /Applications/Xcode_${NEED}.*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XCODE" ] || [ ! -d "$XCODE/Contents/Developer/Platforms/iPhoneOS.platform" ]; then
             XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-            echo "Xcode $XCODE_VERSION not found, falling back to $XCODE without version validation"
+            echo "Matching Xcode not usable, falling back to $XCODE without version validation"
             echo "EXTRA_BUILD_ARGS=-p:ValidateXcodeVersion=false" >> "$GITHUB_ENV"
           fi
           echo "Using $XCODE"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
-
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Install MAUI iOS workload
-        run: dotnet workload install maui-ios
 
       # Only build the iOS target so Android/Windows workloads are not needed.
       - name: Build (Release, device, no code signing)
