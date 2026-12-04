@@ -169,6 +169,7 @@ public partial class SettingsPageModel : ObservableObject
     private readonly AppFormatService _formatService;
     private readonly LocalizationService _loc;
     private readonly ModalErrorHandler _errorHandler;
+    private readonly UpdateService _updateService;
 
     public LocalizationService Loc => _loc;
 
@@ -309,6 +310,20 @@ public partial class SettingsPageModel : ObservableObject
     [ObservableProperty]
     private List<SettingsMenuItem> _menuItems = [];
 
+    [ObservableProperty]
+    private bool _isUpdating;
+
+    [ObservableProperty]
+    private double _updateProgress;
+
+    [ObservableProperty]
+    private string _updateStatus = string.Empty;
+
+    public string CheckUpdateLabel => _loc.T("update_check");
+
+    public string CurrentVersionText =>
+        string.Format(_loc.T("update_current_version"), UpdateService.CurrentDisplayVersion, UpdateService.CurrentVersionCode);
+
     public SettingsPageModel(
         SettingsRepository settingsRepository,
         EmployeeRepository employeeRepository,
@@ -317,8 +332,10 @@ public partial class SettingsPageModel : ObservableObject
         RosterBackupService backupService,
         AppFormatService formatService,
         LocalizationService loc,
-        ModalErrorHandler errorHandler)
+        ModalErrorHandler errorHandler,
+        UpdateService updateService)
     {
+        _updateService = updateService;
         _settingsRepository = settingsRepository;
         _employeeRepository = employeeRepository;
         _reminderService = reminderService;
@@ -340,7 +357,62 @@ public partial class SettingsPageModel : ObservableObject
             new SettingsMenuItem("backup", _loc.T("settings_cat_backup"), _loc.T("settings_cat_backup_desc")),
             new SettingsMenuItem("api", _loc.T("settings_cat_api"), _loc.T("settings_cat_api_desc")),
         ];
+        OnPropertyChanged(nameof(CheckUpdateLabel));
+        OnPropertyChanged(nameof(CurrentVersionText));
         NotifyLoc();
+    }
+
+    [RelayCommand]
+    private async Task CheckUpdateAsync()
+    {
+        if (IsUpdating)
+            return;
+
+        if (!_updateService.IsConfigured)
+        {
+            UpdateStatus = _loc.T("update_not_configured");
+            return;
+        }
+
+        IsUpdating = true;
+        UpdateProgress = 0;
+        try
+        {
+            UpdateStatus = _loc.T("update_checking");
+            var latest = await _updateService.GetLatestAsync();
+            if (latest is null || latest.VersionCode <= UpdateService.CurrentVersionCode)
+            {
+                UpdateStatus = _loc.T("update_latest");
+                return;
+            }
+
+            UpdateStatus = string.Format(_loc.T("update_downloading"), latest.DisplayVersion);
+            var progress = new Progress<double>(p =>
+            {
+                UpdateProgress = p;
+                UpdateStatus = string.Format(_loc.T("update_downloading_pct"), latest.DisplayVersion, (int)(p * 100));
+            });
+            var apk = await _updateService.DownloadAsync(latest, progress);
+            UpdateProgress = 1;
+
+            if (_updateService.LaunchInstaller(apk))
+            {
+                UpdateStatus = _loc.T("update_installing");
+            }
+            else
+            {
+                UpdateStatus = _loc.T("update_need_permission");
+                await Shell.Current.DisplayAlertAsync(_loc.T("tip"), _loc.T("update_need_permission"), "OK");
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatus = string.Format(_loc.T("update_failed"), ex.Message);
+        }
+        finally
+        {
+            IsUpdating = false;
+        }
     }
 
     [RelayCommand]

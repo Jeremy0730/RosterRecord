@@ -33,5 +33,19 @@
                 </Border>
             </DataTemplate>
         </CollectionView.ItemTemplate>
+        <CollectionView.Footer>
+            <VerticalStackLayout Spacing="8" Margin="0,8,0,24" x:DataType="pageModels:SettingsPageModel">
+                <Button Text="{Binding CheckUpdateLabel}"
+                        Command="{Binding CheckUpdateCommand}" />
+                <ProgressBar Progress="{Binding UpdateProgress}" IsVisible="{Binding IsUpdating}" />
+                <Label Text="{Binding UpdateStatus}"
+                       FontSize="13"
+                       HorizontalTextAlignment="Center" />
+                <Label Text="{Binding CurrentVersionText}"
+                       FontSize="12"
+                       HorizontalTextAlignment="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+            </VerticalStackLayout>
+        </CollectionView.Footer>
     </CollectionView>
 </ContentPage>

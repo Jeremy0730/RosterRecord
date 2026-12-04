@@ -12,10 +12,20 @@ name: Android (apk)
 #   Without them the APK is signed with a throwaway debug key generated on the
 #   runner: it installs fine, but you must uninstall the old app before
 #   installing a newer build.
+#
+# Versioning / self-update:
+#   versionCode = 100 + run number, display version = 1.4.<run number>.
+#   Each successful push build is published as a GitHub Release tagged
+#   "sales-v<versionCode>" with the APK attached; the app's "检查更新" reads it.
+#     UPDATE_READ_TOKEN  fine-grained PAT, this repo only, Contents: Read-only.
+#                        Embedded into the APK so the app can read releases.
 on:
   push:
     branches: [SalesAssistant]
   workflow_dispatch:
+
+permissions:
+  contents: write   # create releases
 
 concurrency:
   group: android-${{ github.ref }}
@@ -59,6 +69,30 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Version
+        id: version
+        run: |
+          CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "display=1.4.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "versionCode=$CODE display=1.4.$GITHUB_RUN_NUMBER"
+
+      - name: Embed update token
+        env:
+          UPDATE_READ_TOKEN: ${{ secrets.UPDATE_READ_TOKEN }}
+        run: |
+          if [ -z "$UPDATE_READ_TOKEN" ]; then
+            echo "::warning::UPDATE_READ_TOKEN not set; in-app update check will be disabled."
+            exit 0
+          fi
+          cat > RosterRecord/Services/UpdateToken.g.cs <<EOF
+          namespace RosterRecord.Services;
+          public partial class UpdateService
+          {
+              static partial void ReadEmbeddedToken(ref string token) => token = "$UPDATE_READ_TOKEN";
+          }
+          EOF
+
       # On Linux the csproj only targets net10.0-android, so iOS/Windows workloads are not needed.
       - name: Publish (Release, apk)
         env:
@@ -80,6 +114,8 @@ jobs:
             -c Release \
             -f $TFM \
             -p:AndroidPackageFormat=apk \
+            -p:ApplicationVersion=${{ steps.version.outputs.code }} \
+            -p:ApplicationDisplayVersion=${{ steps.version.outputs.display }} \
             "${SIGN_ARGS[@]}"
 
       - name: Collect apk
@@ -95,3 +131,18 @@ jobs:
           name: RosterRecord-SalesAssistant-apk
           path: out/*.apk
           retention-days: 30
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.display }}
+        run: |
+          MSG=$(git log -1 --pretty=%s "$GITHUB_SHA")
+          gh release create "sales-v$CODE" out/*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$VERSION_NAME" \
+            --notes "$MSG" \
+            --latest=false

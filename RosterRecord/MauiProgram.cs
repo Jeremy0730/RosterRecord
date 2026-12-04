@@ -58,6 +58,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IOcrService>(OcrPlugin.Default);
         builder.Services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromSeconds(120) });
         builder.Services.AddSingleton<GeminiRosterVisionService>();
+        builder.Services.AddSingleton<UpdateService>();
         builder.Services.AddSingleton<EmployeeRepository>();
         builder.Services.AddSingleton<ShiftRepository>();
         builder.Services.AddSingleton<SettingsRepository>();

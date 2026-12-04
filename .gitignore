@@ -36,3 +36,4 @@ secrets.json
 # OS
 .DS_Store
 Thumbs.db
+RosterRecord/Services/UpdateToken.g.cs
