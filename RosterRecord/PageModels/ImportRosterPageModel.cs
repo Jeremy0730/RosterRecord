@@ -150,7 +150,7 @@ public partial class ImportRosterPageModel : ObservableObject
 
             if (result is null) return;
 
-            await ProcessImageAsync(result.FullPath);
+            await ProcessImageAsync(result);
         }
         catch (Exception ex)
         {
@@ -172,7 +172,7 @@ public partial class ImportRosterPageModel : ObservableObject
             var photo = await MediaPicker.Default.CapturePhotoAsync();
             if (photo is null) return;
 
-            await ProcessImageAsync(photo.FullPath);
+            await ProcessImageAsync(photo);
         }
         catch (Exception ex)
         {
@@ -180,12 +180,25 @@ public partial class ImportRosterPageModel : ObservableObject
         }
     }
 
-    private async Task ProcessImageAsync(string path)
+    /// <summary>
+    /// Reads the picked photo through its stream. On iOS, FullPath of a photo-library pick may point
+    /// to a file that doesn't exist (IO_FileNotFound), so never read it by path.
+    /// </summary>
+    private static async Task<byte[]> ReadAllBytesAsync(FileResult file)
+    {
+        await using var stream = await file.OpenReadAsync();
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private async Task ProcessImageAsync(FileResult file)
     {
         IsBusy = true;
         try
         {
-            PreviewImage = ImageSource.FromFile(path);
+            var bytes = await ReadAllBytesAsync(file);
+            PreviewImage = ImageSource.FromStream(() => new MemoryStream(bytes));
             HasImage = true;
 
             var settings = await _settingsRepository.GetAsync();
@@ -203,7 +216,6 @@ public partial class ImportRosterPageModel : ObservableObject
                 return;
             }
 
-            var bytes = await File.ReadAllBytesAsync(path);
             var result = await _geminiService.RecognizeAsync(
                 bytes,
                 settings.GeminiApiKey,
