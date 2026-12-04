@@ -54,6 +54,8 @@ public partial class SalaryPageModel : ObservableObject
     private readonly ModalErrorHandler _errorHandler;
     private bool _suppress;
     private bool _updatingEndFromPeriod;
+    private bool _periodInitialized;
+    private const string DefaultPeriodKey = "2w";
 
     [ObservableProperty]
     private List<Employee> _employees = [];
@@ -178,7 +180,19 @@ public partial class SalaryPageModel : ObservableObject
             if (RangeEnd.Date < RangeStart.Date)
                 RangeEnd = RangeStart.Date;
 
-            ApplyCustomPeriodFromDates();
+            if (!_periodInitialized)
+            {
+                // First visit: default to a 2-week range starting today.
+                _periodInitialized = true;
+                SelectedPeriod = PeriodOptions.FirstOrDefault(o => o.Key == DefaultPeriodKey) ?? SelectedPeriod;
+                if (SelectedPeriod is { IsCustom: false })
+                    RangeEnd = SelectedPeriod.CalcEnd(RangeStart.Date);
+            }
+            else if (SelectedPeriod is not { IsCustom: false } ||
+                     SelectedPeriod.CalcEnd(RangeStart.Date) != RangeEnd.Date)
+            {
+                ApplyCustomPeriodFromDates();
+            }
             _suppress = false;
 
             if (!HasEmployee)
