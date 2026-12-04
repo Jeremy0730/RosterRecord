@@ -20,6 +20,7 @@ public class SettingsRepository
     private const string CurrentEmployeeKey = "current_employee";
     private const string GeminiApiKeyKey = "gemini_api_key";
     private const string GeminiModelKey = "gemini_model";
+    private const string GeminiModelUpgradedKey = "gemini_model_upgraded_35";
     private const string UnpaidBreakRulesKey = "unpaid_break_rules_json";
     private const string TelegramEnabledKey = "telegram_reminder_enabled";
     private const string TelegramBotsKey = "telegram_bots_json";
@@ -32,6 +33,15 @@ public class SettingsRepository
 
     public Task<AppSettings> GetAsync()
     {
+        // One-time upgrade: the old default (3.1-flash-lite) misreads handwritten rosters;
+        // move users still on it to the new default. A model picked by hand stays as is.
+        if (!Preferences.Default.Get(GeminiModelUpgradedKey, false))
+        {
+            if (Preferences.Default.Get(GeminiModelKey, string.Empty).Trim() == GeminiRosterVisionService.FallbackModelId)
+                Preferences.Default.Set(GeminiModelKey, GeminiRosterVisionService.DefaultModelId);
+            Preferences.Default.Set(GeminiModelUpgradedKey, true);
+        }
+
         var reminderTime = TimeSpan.Parse(Preferences.Default.Get(ReminderTimeKey, "20:00:00"));
         var settings = new AppSettings
         {
@@ -52,7 +62,7 @@ public class SettingsRepository
             PublicHolidays = LoadPublicHolidays(),
             CurrentEmployeeName = Preferences.Default.Get(CurrentEmployeeKey, string.Empty),
             GeminiApiKey = Preferences.Default.Get(GeminiApiKeyKey, string.Empty),
-            GeminiModel = Preferences.Default.Get(GeminiModelKey, "gemini-3.1-flash-lite")
+            GeminiModel = Preferences.Default.Get(GeminiModelKey, GeminiRosterVisionService.DefaultModelId)
         };
 
         if (string.IsNullOrWhiteSpace(settings.CurrentEmployeeName))
@@ -62,7 +72,7 @@ public class SettingsRepository
             settings.GeminiApiKey = null;
 
         if (string.IsNullOrWhiteSpace(settings.GeminiModel))
-            settings.GeminiModel = "gemini-3.1-flash-lite";
+            settings.GeminiModel = GeminiRosterVisionService.DefaultModelId;
 
         if (string.IsNullOrWhiteSpace(settings.DateFormat))
             settings.DateFormat = "yyyy-MM-dd";
@@ -116,7 +126,7 @@ public class SettingsRepository
         Preferences.Default.Set(GeminiApiKeyKey, settings.GeminiApiKey ?? string.Empty);
         Preferences.Default.Set(
             GeminiModelKey,
-            string.IsNullOrWhiteSpace(settings.GeminiModel) ? "gemini-3.1-flash-lite" : settings.GeminiModel.Trim());
+            string.IsNullOrWhiteSpace(settings.GeminiModel) ? GeminiRosterVisionService.DefaultModelId : settings.GeminiModel.Trim());
         return Task.CompletedTask;
     }
 

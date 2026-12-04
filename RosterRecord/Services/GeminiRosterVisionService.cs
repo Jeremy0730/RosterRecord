@@ -16,7 +16,11 @@ public class GeminiRosterResult
 
 public partial class GeminiRosterVisionService
 {
-    public const string DefaultModelId = "gemini-3.1-flash-lite";
+    /// <summary>Most accurate free model in tests (handwritten roster read perfectly).</summary>
+    public const string DefaultModelId = "gemini-3.5-flash-lite";
+
+    /// <summary>Used automatically when the chosen model is busy / rate limited (429/503).</summary>
+    public const string FallbackModelId = "gemini-3.1-flash-lite";
     private readonly HttpClient _httpClient;
 
     private static readonly Dictionary<string, DayOfWeek> DayMap = new(StringComparer.OrdinalIgnoreCase)
@@ -412,8 +416,22 @@ public partial class GeminiRosterVisionService
 
     private async Task<(bool Ok, int Status, string Body)> PostAsync(string url, object body, CancellationToken ct)
     {
+        // Busy / out of free quota: retry briefly, then switch to the fallback model.
+        var fallbackUrl = url.Replace($"/models/{DefaultModelId}:", $"/models/{FallbackModelId}:", StringComparison.Ordinal);
+        if (fallbackUrl == url)
+            return await PostWithRetryAsync(url, body, [2, 5, 10], ct);
+
+        var first = await PostWithRetryAsync(url, body, [3], ct);
+        if (first.Ok || first.Status is not (429 or 500 or 503))
+            return first;
+
+        return await PostWithRetryAsync(fallbackUrl, body, [2, 5, 10], ct);
+    }
+
+    private async Task<(bool Ok, int Status, string Body)> PostWithRetryAsync(
+        string url, object body, int[] delaysSeconds, CancellationToken ct)
+    {
         // Gemini often answers 503 (overloaded) / 429 (rate limit) for a few seconds; retry those.
-        int[] delaysSeconds = [2, 5, 10];
         for (var attempt = 0; ; attempt++)
         {
             using var response = await _httpClient.PostAsJsonAsync(url, body, ct);
