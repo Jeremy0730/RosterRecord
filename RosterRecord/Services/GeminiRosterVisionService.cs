@@ -271,8 +271,10 @@ public class GeminiRosterVisionService
           right = second week). Treat every date column in every table.
         - Header: a weekday row (FRI SAT SUN MON TUE WED THU) and under it a date row such as
           "04-Dec-26" (= 4 December 2026, format DD-Mon-YY).
-        - A small line under the dates (e.g. "7pm", "6.30pm") and a row of dots labelled "William"
-          belong to the manager. IGNORE them.
+        - Directly under the "AM" label there is a MANAGER row (e.g. "William") that only holds
+          evening times like "7pm", "6.30pm" and dots (•); the same name appears again at the very
+          bottom with a row of dots. It is NOT a staff row: never output it as a row, and never move
+          a staff member's times (e.g. BEN's 10:00 just below it) into it.
         - The table is split into an "AM" block and a "PM" block. Each block lists staff names in the
           left column (e.g. BEN, ATI, Tresna, Alisa). The same names appear in both blocks.
         - A cell holds only a START time like "10:00", "10:30", "5:00", "5:45" (no am/pm, no end time).
@@ -280,24 +282,31 @@ public class GeminiRosterVisionService
 
         How to read reliably:
         1. For each table, list its date columns left to right (usually 7).
-        2. Then go block by block (AM, then PM) and name row by name row. Each name owns a band of
+        2. BEFORE reading rows, look at each column of each block on its own and note the columns
+           that contain NO printed time at all in that block (grey/closed or simply blank).
+           Restaurants often have days without a lunch shift, so whole AM columns can be empty even
+           when the neighbouring days are full. Do not assume a day follows the pattern of other days.
+        3. Then go block by block (AM, then PM) and name row by name row. Each name owns a band of
            roughly two thin printed lines; a time belongs to the name whose band it sits in, even if
            it is printed slightly lower than the name label.
-        3. COLUMN ASSIGNMENT IS THE HARDEST PART. The photo is usually tilted, so columns lean and
+        4. COLUMN ASSIGNMENT IS THE HARDEST PART. The photo is usually tilted, so columns lean and
            lower rows drift sideways. Decide the column of every time by following the vertical grid
            lines down from the date header, and by checking which time sits directly above/below it
            in neighbouring rows. NEVER assign columns by counting the times in a row from the left:
            a row with gaps (e.g. "5:45 5:45 _ 5:45") must keep its blank cells in place.
-        4. Inside one column the names are always in the same top-to-bottom order as the left
+        5. Inside one column the names are always in the same top-to-bottom order as the left
            column, and some names can be skipped. Times inside a column normally do not decrease
            from top to bottom – use this to double-check which row a time is in.
-        5. Read every digit carefully: 10:00 vs 10:30 vs 10:45, 5:00 vs 5:30 vs 5:45.
+        6. Read every digit carefully: 10:00 vs 10:30 vs 10:45, 5:00 vs 5:30 vs 5:45.
 
         Output format:
         - tables: one entry per weekly table, left to right.
           - dates: ISO yyyy-MM-dd for each date column, left to right (year "26" = 2026);
             use "" for a column without a printed date.
           - weekdays: English full weekday (Monday..Sunday) for each column, same order.
+        - blankColumns: one entry per (table, block): table, section, and columns = the 0-based
+          indexes of the columns with no printed time anywhere in that block (from step 2).
+          Every row must leave these columns "".
         - rows: one entry per (table, block, staff name) – include every staff name of every block,
           even if the whole row is empty.
           - table: 0-based index into tables.
@@ -338,16 +347,34 @@ public class GeminiRosterVisionService
             propertyOrdering = new[] { "table", "section", "name", "cells" }
         };
 
+        // Generated before rows as a reasoning step: the model first decides which columns are empty
+        // in each block, which stops it "continuing the pattern" into a blank day (a Monday without
+        // lunch). Not used to delete cells in code: tests showed it sometimes marks a full column
+        // blank (Sunday PM under the grey AM block), and the vote handles the rest better.
+        var blankSchema = new
+        {
+            type = "OBJECT",
+            properties = new Dictionary<string, object>
+            {
+                ["table"] = new { type = "INTEGER" },
+                ["section"] = new { type = "STRING" },
+                ["columns"] = new { type = "ARRAY", items = new { type = "INTEGER" } },
+            },
+            required = new[] { "table", "section", "columns" },
+            propertyOrdering = new[] { "table", "section", "columns" }
+        };
+
         var schema = new
         {
             type = "OBJECT",
             properties = new Dictionary<string, object>
             {
                 ["tables"] = new { type = "ARRAY", items = tableSchema },
+                ["blankColumns"] = new { type = "ARRAY", items = blankSchema },
                 ["rows"] = new { type = "ARRAY", items = rowSchema }
             },
-            required = new[] { "tables", "rows" },
-            propertyOrdering = new[] { "tables", "rows" }
+            required = new[] { "tables", "blankColumns", "rows" },
+            propertyOrdering = new[] { "tables", "blankColumns", "rows" }
         };
 
         var generationConfig = new Dictionary<string, object>
@@ -441,8 +468,24 @@ public class GeminiRosterVisionService
                     tables.Add((GetStringArray(t, "dates"), GetStringArray(t, "weekdays")));
             }
 
+            // Staff names are printed in both the AM and the PM block; a name found in only one block
+            // when both exist is the manager row (e.g. "William" under the AM label) – skip it.
+            var namesBySection = rowsEl.EnumerateArray()
+                .Select(r => (Section: (GetString(r, "section") ?? string.Empty).Trim().ToUpperInvariant(),
+                              Name: NormalizeName(GetString(r, "name", "employeeName") ?? string.Empty).ToUpperInvariant()))
+                .Where(x => x.Name.Length > 0)
+                .GroupBy(x => x.Section)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.Name).ToHashSet());
+            var bothBlocks = namesBySection.TryGetValue("AM", out var amNames) && namesBySection.TryGetValue("PM", out var pmNames)
+                ? amNames.Intersect(pmNames).ToHashSet()
+                : null;
+
             foreach (var row in rowsEl.EnumerateArray())
             {
+                var rowName = NormalizeName(GetString(row, "name", "employeeName") ?? string.Empty).ToUpperInvariant();
+                if (bothBlocks is { Count: > 0 } && !bothBlocks.Contains(rowName))
+                    continue;
+
                 var tableIndex = row.TryGetProperty("table", out var ti) && ti.ValueKind == JsonValueKind.Number
                     ? ti.GetInt32()
                     : 0;
