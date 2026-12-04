@@ -93,6 +93,22 @@ jobs:
           }
           EOF
 
+      - name: Verify update token
+        env:
+          UPDATE_READ_TOKEN: ${{ secrets.UPDATE_READ_TOKEN }}
+        run: |
+          [ -z "$UPDATE_READ_TOKEN" ] && exit 0
+          CODE=$(curl -sS -o "$RUNNER_TEMP/resp.json" -D "$RUNNER_TEMP/headers.txt" -w '%{http_code}' \
+            -H "Authorization: Bearer $UPDATE_READ_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=1")
+          echo "HTTP $CODE"
+          grep -i -E '^(x-accepted-github-permissions|x-oauth-scopes|github-authentication-token-expiration):' "$RUNNER_TEMP/headers.txt" || true
+          if [ "$CODE" != "200" ]; then
+            echo "GitHub says: $(jq -r '.message // empty' "$RUNNER_TEMP/resp.json")"
+            echo "::warning::UPDATE_READ_TOKEN cannot read releases (HTTP $CODE); in-app update will fail."
+          fi
+
       # On Linux the csproj only targets net10.0-android, so iOS/Windows workloads are not needed.
       - name: Publish (Release, apk)
         env:
