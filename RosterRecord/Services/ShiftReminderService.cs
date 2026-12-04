@@ -19,6 +19,7 @@ public class ShiftReminderService
     private readonly AppFormatService _formatService;
     private readonly LocalizationService _loc;
     private readonly TelegramNotificationService _telegramService;
+    private readonly ReminderRelayService _relayService;
     private bool _notificationHooked;
     private readonly HashSet<int> _pushedNotificationIds = [];
     private readonly object _pushLock = new();
@@ -29,7 +30,8 @@ public class ShiftReminderService
         EmployeeRepository employeeRepository,
         AppFormatService formatService,
         LocalizationService loc,
-        TelegramNotificationService telegramService)
+        TelegramNotificationService telegramService,
+        ReminderRelayService relayService)
     {
         _settingsRepository = settingsRepository;
         _shiftRepository = shiftRepository;
@@ -37,6 +39,7 @@ public class ShiftReminderService
         _formatService = formatService;
         _loc = loc;
         _telegramService = telegramService;
+        _relayService = relayService;
         HookNotificationReceived();
     }
 
@@ -79,6 +82,11 @@ public class ShiftReminderService
                 return;
 
             var settings = await _settingsRepository.GetAsync();
+            // The NAS relay already has this reminder and sends it on time (needed on iOS,
+            // where this handler never runs while the app is closed). Don't send it twice.
+            if (ReminderRelayService.HandlesTelegram(settings))
+                return;
+
             await _telegramService.SendReminderAsync(
                 title ?? string.Empty,
                 description ?? string.Empty,
@@ -112,6 +120,19 @@ public class ShiftReminderService
     public async Task<ReminderScheduleResult> RescheduleAllAsync()
     {
         var settings = await _settingsRepository.GetAsync();
+        var relayReminders = new List<RelayReminder>();
+        var result = await ScheduleAsync(settings, relayReminders);
+        // Upload in the background: the NAS may be unreachable (phone away from home);
+        // the list is kept and retried when the app comes back to the foreground.
+        _ = _relayService.SyncAsync(settings, relayReminders);
+        return result;
+    }
+
+    public async Task RetryRelayAsync() =>
+        await _relayService.RetryPendingAsync(await _settingsRepository.GetAsync());
+
+    private async Task<ReminderScheduleResult> ScheduleAsync(AppSettings settings, List<RelayReminder> relayReminders)
+    {
         _formatService.Apply(settings);
         _loc.SetLanguage(settings.Language);
 
@@ -204,6 +225,10 @@ public class ShiftReminderService
                 };
 
                 await LocalNotificationCenter.Current.Show(request);
+                relayReminders.Add(new RelayReminder(
+                    request.NotificationId,
+                    notifyOffset,
+                    TelegramNotificationService.ComposeText(request.Title, request.Description)));
                 scheduledCount++;
                 if (nextAt is null || notifyOffset < nextAt)
                     nextAt = notifyOffset;

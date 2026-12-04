@@ -145,6 +145,7 @@ public partial class SettingsPageModel : ObservableObject
     private readonly EmployeeRepository _employeeRepository;
     private readonly ShiftReminderService _reminderService;
     private readonly TelegramNotificationService _telegramService;
+    private readonly ReminderRelayService _relayService;
     private readonly RosterBackupService _backupService;
     private readonly AppFormatService _formatService;
     private readonly LocalizationService _loc;
@@ -239,6 +240,12 @@ public partial class SettingsPageModel : ObservableObject
     private string _newTelegramBotLabel = string.Empty;
 
     [ObservableProperty]
+    private string _relayUrl = string.Empty;
+
+    [ObservableProperty]
+    private string _relayToken = string.Empty;
+
+    [ObservableProperty]
     private ObservableCollection<ReminderRuleItem> _reminderRules = [];
 
     [ObservableProperty]
@@ -302,6 +309,7 @@ public partial class SettingsPageModel : ObservableObject
         EmployeeRepository employeeRepository,
         ShiftReminderService reminderService,
         TelegramNotificationService telegramService,
+        ReminderRelayService relayService,
         RosterBackupService backupService,
         AppFormatService formatService,
         LocalizationService loc,
@@ -311,6 +319,7 @@ public partial class SettingsPageModel : ObservableObject
         _employeeRepository = employeeRepository;
         _reminderService = reminderService;
         _telegramService = telegramService;
+        _relayService = relayService;
         _backupService = backupService;
         _formatService = formatService;
         _loc = loc;
@@ -381,6 +390,8 @@ public partial class SettingsPageModel : ObservableObject
             TelegramReminderEnabled = settings.TelegramReminderEnabled;
             TelegramBots = new ObservableCollection<TelegramBotItem>(
                 settings.TelegramBots.Select(TelegramBotItem.FromConfig));
+            RelayUrl = settings.RelayUrl ?? string.Empty;
+            RelayToken = settings.RelayToken ?? string.Empty;
             ReminderRules = new ObservableCollection<ReminderRuleItem>(
                 settings.ReminderRules.Select(ToItem));
             RefreshAllRuleSummaries();
@@ -657,6 +668,34 @@ public partial class SettingsPageModel : ObservableObject
     {
         if (item is null) return;
         TelegramBots.Remove(item);
+    }
+
+    [RelayCommand]
+    private async Task TestRelayAsync()
+    {
+        if (string.IsNullOrWhiteSpace(RelayUrl) || string.IsNullOrWhiteSpace(RelayToken))
+        {
+            await Shell.Current.DisplayAlertAsync(_loc.T("tip"), _loc.T("relay_test_need"), "OK");
+            return;
+        }
+
+        IsBusy = true;
+        string? error;
+        try
+        {
+            error = await _relayService.TestAsync(RelayUrl, RelayToken);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        if (error is null)
+            await Shell.Current.DisplayAlertAsync(_loc.T("saved_ok"), _loc.T("relay_test_ok"), "OK");
+        else if (error == "401")
+            await Shell.Current.DisplayAlertAsync(_loc.T("tip"), _loc.T("relay_test_bad_token"), "OK");
+        else
+            await Shell.Current.DisplayAlertAsync(_loc.T("tip"), string.Format(_loc.T("relay_test_fail"), error), "OK");
     }
 
     [RelayCommand]
@@ -960,6 +999,8 @@ public partial class SettingsPageModel : ObservableObject
                 ReminderEnabled = ReminderEnabled,
                 TelegramReminderEnabled = TelegramReminderEnabled,
                 TelegramBots = TelegramBots.Select(b => b.ToConfig()).ToList(),
+                RelayUrl = string.IsNullOrWhiteSpace(RelayUrl) ? null : RelayUrl.Trim(),
+                RelayToken = string.IsNullOrWhiteSpace(RelayToken) ? null : RelayToken.Trim(),
                 ReminderTime = rules.FirstOrDefault(r => r.Type == ReminderRuleType.DayBeforeAtTime)?.TimeOfDay
                                ?? new TimeSpan(20, 0, 0),
                 ReminderRules = rules,

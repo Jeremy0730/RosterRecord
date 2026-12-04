@@ -36,12 +36,7 @@ public class TelegramNotificationService
         if (!masterEnabled)
             return new TelegramSendResult();
 
-        var text = string.IsNullOrWhiteSpace(title)
-            ? message
-            : string.IsNullOrWhiteSpace(message) ? title : $"{title}\n{message}";
-        text = text.Trim();
-        if (string.IsNullOrWhiteSpace(text))
-            text = "Roster reminder";
+        var text = ComposeText(title, message);
 
         var errors = new List<string>();
         var attempted = 0;
@@ -74,6 +69,15 @@ public class TelegramNotificationService
             Succeeded = succeeded,
             Errors = errors
         };
+    }
+
+    public static string ComposeText(string? title, string? message)
+    {
+        var text = string.IsNullOrWhiteSpace(title)
+            ? message ?? string.Empty
+            : string.IsNullOrWhiteSpace(message) ? title : $"{title}\n{message}";
+        text = text.Trim();
+        return string.IsNullOrWhiteSpace(text) ? "Roster reminder" : text;
     }
 
     public async Task SendMessageAsync(
@@ -154,7 +158,7 @@ public class TelegramNotificationService
         }
     }
 
-    private static string NormalizeToken(string token)
+    internal static string NormalizeToken(string token)
     {
         token = token.Trim().Replace(" ", string.Empty, StringComparison.Ordinal);
         if (token.StartsWith("bot", StringComparison.OrdinalIgnoreCase) &&

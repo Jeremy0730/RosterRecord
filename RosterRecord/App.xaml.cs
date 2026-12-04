@@ -53,6 +53,18 @@ public partial class App : Application
             var reminderService = _services.GetRequiredService<ShiftReminderService>();
             await reminderService.RescheduleAllAsync();
         };
+        // Reminder list that could not reach the NAS (phone was away from home): try again.
+        window.Resumed += async (_, _) =>
+        {
+            try
+            {
+                await _services.GetRequiredService<ShiftReminderService>().RetryRelayAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Relay retry failed: {ex}");
+            }
+        };
         return window;
     }
 }
