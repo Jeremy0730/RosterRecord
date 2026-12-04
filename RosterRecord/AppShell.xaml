@@ -15,23 +15,27 @@
         ContentTemplate="{DataTemplate pages:MainPage}"
         Route="main" />
 
-    <ShellContent
+    <!-- One flyout entry; roster and punch-card import are top tabs inside it. -->
+    <Tab
         x:Name="ImportItem"
-        Title="导入班表"
+        Title="导入班表 / 打卡"
         Icon="{StaticResource IconAdd}"
-        ContentTemplate="{DataTemplate pages:ImportRosterPage}"
-        Route="import-tab" />
-
-    <ShellContent
-        x:Name="PunchItem"
-        Title="导入打卡记录"
-        Icon="{StaticResource IconEdit}"
-        ContentTemplate="{DataTemplate pages:ImportPunchPage}"
-        Route="punch-tab" />
+        Route="import-tab">
+        <ShellContent
+            x:Name="ImportRosterItem"
+            Title="班表"
+            ContentTemplate="{DataTemplate pages:ImportRosterPage}"
+            Route="import-roster" />
+        <ShellContent
+            x:Name="PunchItem"
+            Title="打卡记录"
+            ContentTemplate="{DataTemplate pages:ImportPunchPage}"
+            Route="import-punch" />
+    </Tab>
 
     <ShellContent
         x:Name="ScheduleItem"
-        Title="班表日志"
+        Title="班表日历"
         Icon="{StaticResource IconProjects}"
         ContentTemplate="{DataTemplate pages:SchedulePage}"
         Route="schedule" />

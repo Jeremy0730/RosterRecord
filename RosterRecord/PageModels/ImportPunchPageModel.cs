@@ -129,7 +129,7 @@ public partial class ImportPunchPageModel : ObservableObject
                 FileTypes = FilePickerFileType.Images
             });
             if (result is not null)
-                await ProcessImageAsync(result.FullPath);
+                await ProcessImageAsync(result);
         }
         catch (Exception ex)
         {
@@ -150,7 +150,7 @@ public partial class ImportPunchPageModel : ObservableObject
 
             var photo = await MediaPicker.Default.CapturePhotoAsync();
             if (photo is not null)
-                await ProcessImageAsync(photo.FullPath);
+                await ProcessImageAsync(photo);
         }
         catch (Exception ex)
         {
@@ -158,12 +158,25 @@ public partial class ImportPunchPageModel : ObservableObject
         }
     }
 
-    private async Task ProcessImageAsync(string path)
+    /// <summary>
+    /// Reads the picked photo through its stream. On iOS, FullPath of a photo-library pick may point
+    /// to a file that doesn't exist (IO_FileNotFound), so never read it by path.
+    /// </summary>
+    private static async Task<byte[]> ReadAllBytesAsync(FileResult file)
+    {
+        await using var stream = await file.OpenReadAsync();
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        return ms.ToArray();
+    }
+
+    private async Task ProcessImageAsync(FileResult file)
     {
         IsBusy = true;
         try
         {
-            PreviewImage = ImageSource.FromFile(path);
+            var bytes = await ReadAllBytesAsync(file);
+            PreviewImage = ImageSource.FromStream(() => new MemoryStream(bytes));
             HasImage = true;
             _card = null;
             HasCard = false;
@@ -177,7 +190,6 @@ public partial class ImportPunchPageModel : ObservableObject
                 return;
             }
 
-            var bytes = await File.ReadAllBytesAsync(path);
             var card = await _geminiService.RecognizeTimecardAsync(bytes, settings.GeminiApiKey, settings.GeminiModel);
             _card = card;
             OcrText = card.RawText;
