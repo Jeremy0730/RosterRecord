@@ -57,6 +57,6 @@ public class AppSettings
     public string? CurrentEmployeeName { get; set; }
     public string? GeminiApiKey { get; set; }
 
-    /// <summary>Gemini model id for roster vision, e.g. gemini-3.1-flash-lite.</summary>
-    public string GeminiModel { get; set; } = "gemini-3.1-flash-lite";
+    /// <summary>Gemini model id for roster vision, e.g. gemini-3.5-flash-lite.</summary>
+    public string GeminiModel { get; set; } = "gemini-3.5-flash-lite";
 }
