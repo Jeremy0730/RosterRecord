@@ -64,7 +64,15 @@ public partial class UpdateService
         using var req = ApiRequest($"https://api.github.com/repos/{Owner}/{Repo}/releases?per_page=30");
         using var resp = await _http.SendAsync(req, ct);
         if (resp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
-            throw new InvalidOperationException($"GitHub {(int)resp.StatusCode}: token 无效、已过期或没有该仓库的读取权限。");
+        {
+            var body = await resp.Content.ReadAsStringAsync(ct);
+            var detail = string.Empty;
+            try { detail = JsonDocument.Parse(body).RootElement.GetProperty("message").GetString() ?? string.Empty; }
+            catch { detail = body.Length > 200 ? body[..200] : body; }
+            var needed = resp.Headers.TryGetValues("X-Accepted-GitHub-Permissions", out var p) ? string.Join(",", p) : string.Empty;
+            throw new InvalidOperationException(
+                $"GitHub {(int)resp.StatusCode}: {detail}" + (needed.Length > 0 ? $" (需要权限: {needed})" : string.Empty));
+        }
         resp.EnsureSuccessStatusCode();
 
         await using var stream = await resp.Content.ReadAsStreamAsync(ct);
