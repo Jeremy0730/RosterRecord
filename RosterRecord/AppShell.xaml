@@ -8,6 +8,20 @@
     Shell.FlyoutBehavior="Flyout"
     Title="班表助手">
 
+    <Shell.Resources>
+        <!-- Styles picked up by the default flyout item template: larger text, more space between items. -->
+        <Style TargetType="Label" Class="FlyoutItemLabelStyle">
+            <Setter Property="FontSize" Value="18" />
+        </Style>
+        <Style TargetType="Image" Class="FlyoutItemImageStyle">
+            <Setter Property="HeightRequest" Value="26" />
+            <Setter Property="WidthRequest" Value="26" />
+        </Style>
+        <Style TargetType="Layout" Class="FlyoutItemLayoutStyle" ApplyToDerivedTypes="True">
+            <Setter Property="HeightRequest" Value="60" />
+        </Style>
+    </Shell.Resources>
+
     <ShellContent
         x:Name="HomeItem"
         Title="首页"
@@ -15,12 +29,15 @@
         ContentTemplate="{DataTemplate pages:MainPage}"
         Route="main" />
 
-    <!-- One flyout entry; roster and punch-card import are top tabs inside it. -->
-    <Tab
+    <!-- One flyout entry; roster and punch-card import are top tabs inside it.
+         A bare Tab directly under Shell is not listed in the flyout, so wrap it in a FlyoutItem. -->
+    <FlyoutItem
         x:Name="ImportItem"
         Title="导入班表 / 打卡"
         Icon="{StaticResource IconAdd}"
+        FlyoutDisplayOptions="AsSingleItem"
         Route="import-tab">
+    <Tab Title="导入班表 / 打卡" Route="import">
         <ShellContent
             x:Name="ImportRosterItem"
             Title="班表"
@@ -32,6 +49,7 @@
             ContentTemplate="{DataTemplate pages:ImportPunchPage}"
             Route="import-punch" />
     </Tab>
+    </FlyoutItem>
 
     <ShellContent
         x:Name="ScheduleItem"
