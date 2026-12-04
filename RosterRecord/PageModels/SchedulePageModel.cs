@@ -288,9 +288,12 @@ public partial class SchedulePageModel : ObservableObject
         LegendShift = _loc.T("stats_legend_shift");
         DayDetailTitle = _loc.T("stats_day_detail");
         PickMonthHint = _loc.T("schedule_pick_month");
-        WeekdayHeaders = _loc.IsChinese
-            ? ["一", "二", "三", "四", "五", "六", "日"]
-            : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+        // Sunday-first names, rotated so the grid starts on the configured first day of the week.
+        var names = _loc.IsChinese
+            ? new[] { "日", "一", "二", "三", "四", "五", "六" }
+            : new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+        var first = (int)RosterParserService.FirstDayOfWeek;
+        WeekdayHeaders = Enumerable.Range(0, 7).Select(i => names[(first + i) % 7]).ToList();
         RefreshMonthChoices();
         PickerYearLabel = PickerYear.ToString();
     }
@@ -438,7 +441,7 @@ public partial class SchedulePageModel : ObservableObject
                 SelectedEmployee.Id, monthStart, monthEnd);
             var shiftDates = _monthShifts.Select(s => s.Date.Date).ToHashSet();
 
-            var offset = ((int)monthStart.DayOfWeek + 6) % 7;
+            var offset = ((int)monthStart.DayOfWeek - (int)RosterParserService.FirstDayOfWeek + 7) % 7;
             var gridStart = monthStart.AddDays(-offset);
             var previousSelected = _selectTodayOnRebuild ? DateTime.Today : SelectedDay?.Date.Date;
             _selectTodayOnRebuild = false;

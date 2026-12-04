@@ -12,6 +12,7 @@ public class SettingsRepository
     private const string DateFormatKey = "date_format";
     private const string TimeFormatKey = "time_format";
     private const string LanguageKey = "language";
+    private const string FirstDayOfWeekKey = "first_day_of_week";
     private const string ReminderEnabledKey = "reminder_enabled";
     private const string ReminderTimeKey = "reminder_time";
     private const string ReminderRulesKey = "reminder_rules_json";
@@ -53,6 +54,7 @@ public class SettingsRepository
             DateFormat = Preferences.Default.Get(DateFormatKey, "yyyy-MM-dd"),
             TimeFormat = Preferences.Default.Get(TimeFormatKey, "HH:mm"),
             Language = Preferences.Default.Get(LanguageKey, "zh-CN"),
+            FirstDayOfWeek = (DayOfWeek)Math.Clamp(Preferences.Default.Get(FirstDayOfWeekKey, (int)DayOfWeek.Monday), 0, 6),
             ReminderEnabled = Preferences.Default.Get(ReminderEnabledKey, true),
             TelegramReminderEnabled = Preferences.Default.Get(TelegramEnabledKey, false),
             TelegramBots = LoadTelegramBots(),
@@ -64,6 +66,9 @@ public class SettingsRepository
             GeminiApiKey = Preferences.Default.Get(GeminiApiKeyKey, string.Empty),
             GeminiModel = Preferences.Default.Get(GeminiModelKey, GeminiRosterVisionService.DefaultModelId)
         };
+
+        // Week maths everywhere (home week, calendar, import "this week") reads this static.
+        RosterParserService.FirstDayOfWeek = settings.FirstDayOfWeek;
 
         if (string.IsNullOrWhiteSpace(settings.CurrentEmployeeName))
             settings.CurrentEmployeeName = null;
@@ -99,6 +104,8 @@ public class SettingsRepository
         Preferences.Default.Set(DateFormatKey, settings.DateFormat);
         Preferences.Default.Set(TimeFormatKey, settings.TimeFormat);
         Preferences.Default.Set(LanguageKey, settings.Language);
+        Preferences.Default.Set(FirstDayOfWeekKey, (int)settings.FirstDayOfWeek);
+        RosterParserService.FirstDayOfWeek = settings.FirstDayOfWeek;
         Preferences.Default.Set(ReminderEnabledKey, settings.ReminderEnabled);
         Preferences.Default.Remove("clock_note_clipboard_enabled");
         Preferences.Default.Set(TelegramEnabledKey, settings.TelegramReminderEnabled);
