@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
              xmlns:models="clr-namespace:RosterRecord.Models"
+             xmlns:controls="clr-namespace:RosterRecord.Pages.Controls"
              x:Class="RosterRecord.Pages.SalaryPage"
              x:DataType="pageModels:SalaryPageModel"
              Title="{Binding PageTitle}">
@@ -40,7 +41,12 @@
                     <VerticalStackLayout Spacing="6">
                         <Label Text="{Binding SummaryTitle}" Style="{StaticResource Title3}" />
                         <Label Text="{Binding RangeShiftText}" />
-                        <Label Text="{Binding RangeHoursText}" />
+                        <HorizontalStackLayout>
+                            <Label Text="{Binding RangeHoursText}" />
+                            <controls:EstimateBadge IsVisible="{Binding HasRangeEstimated}" />
+                        </HorizontalStackLayout>
+                        <Label Text="{Binding EstimateHint}" FontSize="12" IsVisible="{Binding HasRangeEstimated}"
+                               TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
                         <Label Text="{Binding RangePayText}" FontSize="20" />
                     </VerticalStackLayout>
                 </Border>
@@ -57,7 +63,10 @@
                                                TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
                                     </VerticalStackLayout>
                                     <VerticalStackLayout Grid.Column="1" HorizontalOptions="End" Spacing="2">
-                                        <Label Text="{Binding TimeRange}" HorizontalTextAlignment="End" />
+                                        <HorizontalStackLayout HorizontalOptions="End">
+                                            <Label Text="{Binding TimeRange}" HorizontalTextAlignment="End" />
+                                            <controls:EstimateBadge IsVisible="{Binding IsEstimated}" />
+                                        </HorizontalStackLayout>
                                         <Label Text="{Binding BreakDisplay}" FontSize="12"
                                                IsVisible="{Binding HasBreak}"
                                                HorizontalTextAlignment="End"

@@ -14,7 +14,7 @@ public class GeminiRosterResult
     public string RawText { get; set; } = string.Empty;
 }
 
-public class GeminiRosterVisionService
+public partial class GeminiRosterVisionService
 {
     public const string DefaultModelId = "gemini-3.1-flash-lite";
     private readonly HttpClient _httpClient;

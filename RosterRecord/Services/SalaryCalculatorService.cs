@@ -95,6 +95,7 @@ public class SalaryCalculatorService
         {
             PeriodLabel = periodLabel,
             ShiftCount = shifts.Count,
+            EstimatedCount = shifts.Count(sh => sh.IsEstimated),
             TotalHours = totalHours,
             HourlyWage = weekdayWage,
             TotalPay = totalPay

@@ -328,12 +328,20 @@ public partial class ImportRosterPageModel : ObservableObject
             var allShifts = new List<Shift>();
             foreach (var employee in resolvedEmployees)
             {
+                // Shifts already corrected from a punch card hold the real hours: keep them, and
+                // don't add the roster's estimate again on those days.
                 if (dated)
-                    await _shiftRepository.DeleteRangeAsync(employee.Id, rangeStart, rangeEnd);
+                    await _shiftRepository.DeleteRangeAsync(employee.Id, rangeStart, rangeEnd, keepVerified: true);
                 else
-                    await _shiftRepository.DeleteWeekAsync(employee.Id, weekStart);
+                    await _shiftRepository.DeleteWeekAsync(employee.Id, weekStart, keepVerified: true);
+                var kept = dated
+                    ? await _shiftRepository.GetByEmployeeRangeAsync(employee.Id, rangeStart, rangeEnd)
+                    : await _shiftRepository.GetByEmployeeWeekAsync(employee.Id, weekStart);
+                var verifiedDays = kept.Where(s => s.IsVerified).Select(s => s.Date.Date).ToHashSet();
+
                 var entries = _geminiService.FilterForEmployee(_allShifts, employee.Name);
-                allShifts.AddRange(_parserService.ToShifts(entries, employee, weekStart));
+                allShifts.AddRange(_parserService.ToShifts(entries, employee, weekStart)
+                    .Where(s => !verifiedDays.Contains(s.Date.Date)));
             }
 
             await _shiftRepository.SaveShiftsAsync(allShifts);

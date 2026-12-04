@@ -108,6 +108,7 @@ public sealed class ScheduleDayShiftItem
     public string BreakDisplay { get; init; } = string.Empty;
     public bool HasBreak { get; init; }
     public bool HasLocation { get; init; }
+    public bool IsEstimated { get; init; }
 }
 
 public partial class SchedulePageModel : ObservableObject
@@ -185,6 +186,9 @@ public partial class SchedulePageModel : ObservableObject
 
     [ObservableProperty]
     private string _selectedDayHoursText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasSelectedDayEstimated;
 
     [ObservableProperty]
     private string _selectedDayWageText = string.Empty;
@@ -307,6 +311,7 @@ public partial class SchedulePageModel : ObservableObject
         SelectedDayShifts = [];
         SelectedDayTitle = string.Empty;
         SelectedDayHoursText = string.Empty;
+        HasSelectedDayEstimated = false;
         SelectedDayWageText = string.Empty;
         SelectedDayPayText = string.Empty;
         HasSelectedDayShifts = false;
@@ -513,6 +518,7 @@ public partial class SchedulePageModel : ObservableObject
         {
             SelectedDayShifts = [];
             SelectedDayHoursText = string.Empty;
+            HasSelectedDayEstimated = false;
             SelectedDayWageText = string.Empty;
             SelectedDayPayText = string.Empty;
             HasSelectedDayShifts = false;
@@ -549,13 +555,15 @@ public partial class SchedulePageModel : ObservableObject
                 HasBreak = shift.HasBreak,
                 WageText = $"{_loc.T("hourly_rate")}: ¥{rate:F2}",
                 HoursText = $"{_loc.T("hours")}: {paidHours:F1}",
-                PayText = $"{_loc.T("pay")}: ¥{pay:F2}"
+                PayText = $"{_loc.T("pay")}: ¥{pay:F2}",
+                IsEstimated = shift.IsEstimated
             });
         }
 
         SelectedDayShifts = rows;
         HasSelectedDayShifts = true;
         SelectedDayHoursText = $"{_loc.T("hours")}: {totalPaidHours:F1}";
+        HasSelectedDayEstimated = dayShifts.Any(s => s.IsEstimated);
         if (commonRate is decimal rateOnly)
         {
             HasCommonWage = true;
