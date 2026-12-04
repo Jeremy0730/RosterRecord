@@ -44,7 +44,7 @@ public class AppSettings
 
     public List<TelegramBotConfig> TelegramBots { get; set; } = [];
 
-    /// <summary>NAS reminder relay address, e.g. http://192.168.6.8:8790. Empty = not used.</summary>
+    /// <summary>NAS reminder relay address, e.g. http://192.168.6.8:18082. Empty = not used.</summary>
     public string? RelayUrl { get; set; }
 
     /// <summary>Must match RELAY_TOKEN in the NAS .env.</summary>
