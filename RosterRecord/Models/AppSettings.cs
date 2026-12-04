@@ -35,6 +35,9 @@ public class AppSettings
     /// <summary>zh-CN or en</summary>
     public string Language { get; set; } = "zh-CN";
 
+    /// <summary>First day of the work week (the kitchen's week starts on Friday). Drives home week, calendar grid, "this/next week".</summary>
+    public DayOfWeek FirstDayOfWeek { get; set; } = DayOfWeek.Monday;
+
     public bool ReminderEnabled { get; set; } = true;
 
     public bool TelegramReminderEnabled { get; set; }

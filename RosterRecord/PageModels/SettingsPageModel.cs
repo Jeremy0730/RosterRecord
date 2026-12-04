@@ -174,6 +174,14 @@ public partial class SettingsPageModel : ObservableObject
 
     public List<string> ReminderTypeOptions { get; private set; } = [];
 
+    /// <summary>Index 0 = Monday … 6 = Sunday.</summary>
+    public List<string> WeekStartOptions => _loc.IsChinese
+        ? new List<string> { "周一", "周二", "周三", "周四", "周五", "周六", "周日" }
+        : new List<string> { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
+
+    [ObservableProperty]
+    private int _selectedWeekStartIndex;
+
     public List<string> BreakCompareOptions { get; private set; } = [];
 
     [ObservableProperty]
@@ -364,6 +372,7 @@ public partial class SettingsPageModel : ObservableObject
             SelectedTimeFormat = TimeFormatOptions.Contains(settings.TimeFormat)
                 ? settings.TimeFormat
                 : TimeFormatOptions[0];
+            SelectedWeekStartIndex = ((int)settings.FirstDayOfWeek + 6) % 7;
             SelectedLanguageOption = settings.Language.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
                 ? "简体中文"
                 : "English";
@@ -528,7 +537,13 @@ public partial class SettingsPageModel : ObservableObject
         return match?.Code ?? fallback ?? "AU-NT";
     }
 
-    private void NotifyLoc() => OnPropertyChanged(nameof(Loc));
+    private void NotifyLoc()
+    {
+        OnPropertyChanged(nameof(Loc));
+        var index = SelectedWeekStartIndex;
+        OnPropertyChanged(nameof(WeekStartOptions));
+        SelectedWeekStartIndex = index;
+    }
 
     [RelayCommand]
     private async Task ExportBackupAsync()
@@ -941,6 +956,7 @@ public partial class SettingsPageModel : ObservableObject
                 DateFormat = SelectedDateFormat,
                 TimeFormat = SelectedTimeFormat,
                 Language = language,
+                FirstDayOfWeek = (DayOfWeek)((Math.Clamp(SelectedWeekStartIndex, 0, 6) + 1) % 7),
                 ReminderEnabled = ReminderEnabled,
                 TelegramReminderEnabled = TelegramReminderEnabled,
                 TelegramBots = TelegramBots.Select(b => b.ToConfig()).ToList(),

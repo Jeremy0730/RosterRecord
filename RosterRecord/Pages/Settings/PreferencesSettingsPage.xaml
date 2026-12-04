@@ -20,6 +20,13 @@
             <Picker ItemsSource="{Binding LanguageOptions}"
                     SelectedItem="{Binding SelectedLanguageOption}" />
 
+            <Label Text="{Binding Loc.WeekStartLabel}" />
+            <Picker ItemsSource="{Binding WeekStartOptions}"
+                    SelectedIndex="{Binding SelectedWeekStartIndex}" />
+            <Label Text="{Binding Loc.WeekStartHint}"
+                   FontSize="12"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
             <Label Text="{Binding Loc.DateFormat}" />
             <Picker ItemsSource="{Binding DateFormatOptions}"
                     SelectedItem="{Binding SelectedDateFormat}" />

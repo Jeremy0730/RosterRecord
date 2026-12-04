@@ -9,7 +9,7 @@ public static class MondayDatePickerMapper
         DatePickerHandler.Mapper.AppendToMapping("WeekStartsMonday", static (handler, _) =>
         {
             if (handler.PlatformView is Microsoft.UI.Xaml.Controls.CalendarDatePicker picker)
-                picker.FirstDayOfWeek = global::Windows.Globalization.DayOfWeek.Monday;
+                picker.FirstDayOfWeek = (global::Windows.Globalization.DayOfWeek)(int)RosterRecord.Services.RosterParserService.FirstDayOfWeek;
         });
     }
 }

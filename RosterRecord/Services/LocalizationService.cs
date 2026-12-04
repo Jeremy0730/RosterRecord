@@ -59,6 +59,8 @@ public class LocalizationService : INotifyPropertyChanged
     public string DateFormat => T("date_format");
     public string TimeFormat => T("time_format");
     public string LanguageLabel => T("language");
+    public string WeekStartLabel => T("week_start");
+    public string WeekStartHint => T("week_start_hint");
     public string GeminiKey => T("gemini_key");
     public string GeminiHint => T("gemini_hint");
     public string GeminiModel => T("gemini_model");
@@ -130,7 +132,7 @@ public class LocalizationService : INotifyPropertyChanged
         ["nav_settings"] = "设置",
         ["settings_title"] = "设置",
         ["settings_cat_preferences"] = "偏好设置",
-        ["settings_cat_preferences_desc"] = "语言、日期时间格式、关注员工",
+        ["settings_cat_preferences_desc"] = "语言、一周开始日、日期时间格式、关注员工",
         ["settings_cat_wages"] = "时薪设置",
         ["settings_cat_wages_desc"] = "平时 / 周末 / 节假日时薪与无薪休息",
         ["settings_cat_calendar"] = "日历设置",
@@ -200,6 +202,8 @@ public class LocalizationService : INotifyPropertyChanged
         ["date_format"] = "日期格式",
         ["time_format"] = "时间格式",
         ["language"] = "语言 / Language",
+        ["week_start"] = "一周从哪天开始",
+        ["week_start_hint"] = "厨房一般是周五。首页按这个顺序显示本周班表（如 五、六、日、一、二、三、四），日历和「本周/下周」也按它计算。",
         ["gemini_key"] = "Gemini API Key（班表识图）",
         ["gemini_hint"] = "保存在本机，重新运行 App 会自动加载",
         ["gemini_model"] = "Gemini 模型",
@@ -423,6 +427,8 @@ public class LocalizationService : INotifyPropertyChanged
         ["date_format"] = "Date format",
         ["time_format"] = "Time format",
         ["language"] = "Language",
+        ["week_start"] = "Week starts on",
+        ["week_start_hint"] = "Kitchens usually start on Friday. The home page lists this week in that order (Fri, Sat, Sun, Mon …); the calendar and this/next week follow it too.",
         ["gemini_key"] = "Gemini API Key (roster vision)",
         ["gemini_hint"] = "Stored on device and loaded automatically next launch",
         ["gemini_model"] = "Gemini model",

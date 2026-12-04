@@ -8,7 +8,8 @@ public sealed class MondayDatePickerHandler : DatePickerHandler
     protected override DatePickerDialog CreateDatePickerDialog(int year, int month, int day)
     {
         var dialog = base.CreateDatePickerDialog(year, month, day);
-        dialog.DatePicker.FirstDayOfWeek = (int)Java.Util.Calendar.Monday;
+        // Java Calendar: Sunday = 1 … Saturday = 7.
+        dialog.DatePicker.FirstDayOfWeek = (int)RosterRecord.Services.RosterParserService.FirstDayOfWeek + 1;
         return dialog;
     }
 }

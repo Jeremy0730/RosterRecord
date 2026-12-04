@@ -161,13 +161,16 @@ public class RosterParserService
         return shifts;
     }
 
+    /// <summary>First day of the week from preferences (set when settings are loaded/saved).</summary>
+    public static DayOfWeek FirstDayOfWeek { get; set; } = DayOfWeek.Monday;
+
     public static DateTime GetWeekStart(DateTime reference, bool nextWeek)
     {
         var date = reference.Date;
         if (nextWeek)
             date = date.AddDays(7);
 
-        var diff = ((int)date.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+        var diff = ((int)date.DayOfWeek - (int)FirstDayOfWeek + 7) % 7;
         return date.AddDays(-diff);
     }
 
@@ -733,9 +736,8 @@ public class RosterParserService
 
     private static DateTime GetDateForDay(DateTime weekStart, DayOfWeek day)
     {
-        var monday = weekStart.Date;
-        var offset = ((int)day - (int)DayOfWeek.Monday + 7) % 7;
-        return monday.AddDays(offset);
+        var offset = ((int)day - (int)FirstDayOfWeek + 7) % 7;
+        return weekStart.Date.AddDays(offset);
     }
 
     private sealed record Token(string Text, int CenterX, int CenterY, int X, int Y, int Width, int Height);

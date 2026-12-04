@@ -114,11 +114,13 @@ public class ShiftRepository
         var cmd = connection.CreateCommand();
         cmd.CommandText = """
             DELETE FROM Shift
-            WHERE EmployeeId = @employeeId AND date(WeekStart) = date(@weekStart)
+            WHERE EmployeeId = @employeeId
+              AND date(Date) >= date(@weekStart) AND date(Date) <= date(@weekEnd)
               AND (@keepVerified = 0 OR Verified = 0);
             """;
         cmd.Parameters.AddWithValue("@employeeId", employeeId);
         cmd.Parameters.AddWithValue("@weekStart", ToDateKey(weekStart));
+        cmd.Parameters.AddWithValue("@weekEnd", ToDateKey(weekStart.AddDays(6)));
         cmd.Parameters.AddWithValue("@keepVerified", keepVerified ? 1 : 0);
         await cmd.ExecuteNonQueryAsync();
     }
@@ -237,11 +239,13 @@ public class ShiftRepository
         cmd.CommandText = """
             SELECT Id, EmployeeId, EmployeeName, Location, Date, StartTime, EndTime, WeekStart, HourlyWage, PaidHours, Verified
             FROM Shift
-            WHERE EmployeeId = @employeeId AND date(WeekStart) = date(@weekStart)
+            WHERE EmployeeId = @employeeId
+              AND date(Date) >= date(@weekStart) AND date(Date) <= date(@weekEnd)
             ORDER BY Date, StartTime;
             """;
         cmd.Parameters.AddWithValue("@employeeId", employeeId);
         cmd.Parameters.AddWithValue("@weekStart", ToDateKey(weekStart));
+        cmd.Parameters.AddWithValue("@weekEnd", ToDateKey(weekStart.AddDays(6)));
 
         return await ReadShiftsAsync(cmd);
     }
