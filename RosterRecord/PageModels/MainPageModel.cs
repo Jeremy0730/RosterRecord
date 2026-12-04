@@ -222,28 +222,6 @@ public partial class MainPageModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task CopyClockNoteAsync(Shift? shift)
-    {
-        if (shift is null)
-            return;
-
-        try
-        {
-            var settings = await _settingsRepository.GetAsync();
-            var note = ClockNoteFormatter.Format(shift, settings.UnpaidBreakRules);
-            await Clipboard.Default.SetTextAsync(note);
-            await Shell.Current.DisplayAlertAsync(
-                _loc.T("clock_note_title"),
-                note,
-                _loc.T("ok"));
-        }
-        catch (Exception ex)
-        {
-            _errorHandler.HandleError(ex);
-        }
-    }
-
-    [RelayCommand]
     private async Task EditShiftAsync(Shift? shift)
     {
         if (shift is null || shift.Id <= 0) return;

@@ -112,6 +112,9 @@ public partial class SalaryPageModel : ObservableObject
     [ObservableProperty]
     private StatsPeriodOption? _selectedPeriod;
 
+    private bool _rangeInitialized;
+    private string? _periodOptionsLanguage;
+
     [ObservableProperty]
     private string _rangeShiftText = string.Empty;
 
@@ -172,8 +175,17 @@ public partial class SalaryPageModel : ObservableObject
             FocusedEmployeeName = SelectedEmployee?.Name ?? string.Empty;
             HasEmployee = SelectedEmployee is not null;
 
-            if (SelectedPeriod is null && PeriodOptions.Count > 0)
+            // First visit: this week (per the configured week start) + 2-week interval.
+            if (!_rangeInitialized)
+            {
+                _rangeInitialized = true;
+                RangeStart = RosterParserService.GetWeekStart(DateTime.Today, false);
+                SelectedPeriod = PeriodOptions.FirstOrDefault(o => o.Key == "2w");
+            }
+            else if (SelectedPeriod is null && PeriodOptions.Count > 0)
+            {
                 SelectedPeriod = PeriodOptions.FirstOrDefault(o => o.Key == "2w") ?? PeriodOptions[0];
+            }
 
             ApplyPeriodToEnd();
             _suppress = false;
@@ -209,6 +221,11 @@ public partial class SalaryPageModel : ObservableObject
         ShiftsSectionTitle = _loc.T("shifts");
         SummaryTitle = _loc.T("stats_range");
         EmptyShiftsText = _loc.T("schedule_empty");
+
+        // Rebuilding the list resets the Picker selection, so only rebuild when the language changes.
+        if (_periodOptionsLanguage == _loc.Language && PeriodOptions.Count > 0)
+            return;
+        _periodOptionsLanguage = _loc.Language;
 
         PeriodOptions =
         [
@@ -248,6 +265,14 @@ public partial class SalaryPageModel : ObservableObject
 
     private void ApplyCustomPeriodFromDates()
     {
+        // A date matching a preset (e.g. the picker echoing back start + 13 days) keeps that preset.
+        var preset = PeriodOptions.FirstOrDefault(o => !o.IsCustom && o.CalcEnd(RangeStart.Date) == RangeEnd.Date);
+        if (preset is not null)
+        {
+            SelectedPeriod = preset;
+            return;
+        }
+
         var spanDays = RangeEnd.Date >= RangeStart.Date
             ? (RangeEnd.Date - RangeStart.Date).Days + 1
             : (RangeStart.Date - RangeEnd.Date).Days + 1;
