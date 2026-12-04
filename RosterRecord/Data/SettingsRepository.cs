@@ -25,6 +25,8 @@ public class SettingsRepository
     private const string UnpaidBreakRulesKey = "unpaid_break_rules_json";
     private const string TelegramEnabledKey = "telegram_reminder_enabled";
     private const string TelegramBotsKey = "telegram_bots_json";
+    private const string RelayUrlKey = "reminder_relay_url";
+    private const string RelayTokenKey = "reminder_relay_token";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -58,6 +60,8 @@ public class SettingsRepository
             ReminderEnabled = Preferences.Default.Get(ReminderEnabledKey, true),
             TelegramReminderEnabled = Preferences.Default.Get(TelegramEnabledKey, false),
             TelegramBots = LoadTelegramBots(),
+            RelayUrl = NullIfBlank(Preferences.Default.Get(RelayUrlKey, string.Empty)),
+            RelayToken = NullIfBlank(Preferences.Default.Get(RelayTokenKey, string.Empty)),
             ReminderTime = reminderTime,
             ReminderRules = LoadReminderRules(reminderTime),
             HolidayRegionCode = Preferences.Default.Get(HolidayRegionKey, "AU-NT"),
@@ -110,6 +114,8 @@ public class SettingsRepository
         Preferences.Default.Remove("clock_note_clipboard_enabled");
         Preferences.Default.Set(TelegramEnabledKey, settings.TelegramReminderEnabled);
         Preferences.Default.Set(TelegramBotsKey, JsonSerializer.Serialize(settings.TelegramBots ?? [], JsonOptions));
+        Preferences.Default.Set(RelayUrlKey, settings.RelayUrl?.Trim() ?? string.Empty);
+        Preferences.Default.Set(RelayTokenKey, settings.RelayToken?.Trim() ?? string.Empty);
 
         // Drop Reminder Server prefs if present from the temporary experiment.
         Preferences.Default.Remove("reminder_server_enabled");
@@ -182,6 +188,9 @@ public class SettingsRepository
             }
         ];
     }
+
+    private static string? NullIfBlank(string value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static List<TelegramBotConfig> LoadTelegramBots()
     {

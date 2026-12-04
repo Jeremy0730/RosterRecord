@@ -120,6 +120,19 @@
                     Command="{Binding TestTelegramCommand}"
                     Margin="0,4,0,0" />
 
+            <Label Text="{Binding Loc.RelaySection}" Style="{StaticResource Title3}" Margin="0,12,0,0" />
+            <Label Text="{Binding Loc.RelayHint}"
+                   FontSize="12"
+                   LineBreakMode="WordWrap"
+                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+            <Entry Text="{Binding RelayUrl}"
+                   Placeholder="{Binding Loc.RelayUrlPlaceholder}"
+                   Keyboard="Url" />
+            <Entry Text="{Binding RelayToken}"
+                   Placeholder="{Binding Loc.RelayTokenPlaceholder}"
+                   IsPassword="True" />
+            <Button Text="{Binding Loc.RelayTest}" Command="{Binding TestRelayCommand}" />
+
             <Button Text="{Binding Loc.SaveSettings}" Command="{Binding SaveCommand}" Margin="0,12,0,0" />
         </VerticalStackLayout>
     </ScrollView>

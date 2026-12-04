@@ -67,6 +67,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<SalaryCalculatorService>();
         builder.Services.AddSingleton<RosterBackupService>();
         builder.Services.AddSingleton<TelegramNotificationService>();
+        builder.Services.AddSingleton<ReminderRelayService>();
         builder.Services.AddSingleton<ShiftReminderService>();
         builder.Services.AddSingleton<ModalErrorHandler>();
 
