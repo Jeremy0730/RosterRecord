@@ -36,3 +36,6 @@ secrets.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Local Gemini key for the offline prompt test
+.gemini_key

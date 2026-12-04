@@ -65,34 +65,198 @@ public class GeminiRosterVisionService
             throw new InvalidOperationException("图片为空，请重新选择截图。");
 
         var model = string.IsNullOrWhiteSpace(modelId) ? DefaultModelId : modelId.Trim();
-        var mimeType = DetectMimeType(imageBytes);
-        var base64 = Convert.ToBase64String(imageBytes);
-
         var url = $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent?key={Uri.EscapeDataString(apiKey.Trim())}";
 
-        // First try with high image resolution + thinking; some models reject those fields,
-        // so fall back to a plain request on 400.
-        var (ok, status, responseText) = await PostAsync(url, BuildRequest(mimeType, base64, enhanced: true), ct);
-        if (!ok && status == 400 && !IsApiKeyError(responseText))
-            (ok, status, responseText) = await PostAsync(url, BuildRequest(mimeType, base64, enhanced: false), ct);
+        // 1) Upright, downsized copy (EXIF applied) used to locate the table.
+        var preview = RosterImageProcessor.TryMakeUpright(imageBytes, MaxImageDimension) ?? imageBytes;
 
-        if (!ok)
+        // 2) Locate the table and crop it from the full-resolution original.
+        var payload = preview;
+        var box = await TryDetectTableAsync(url, preview, ct);
+        if (box is { } b)
         {
-            var message = TryExtractGeminiError(responseText)
-                          ?? $"Gemini 请求失败（{status}）。请检查 API Key 与网络。";
-            throw new InvalidOperationException(message);
+            var crop = RosterImageProcessor.TryCropUpright(
+                imageBytes,
+                Math.Max(0, b.X0 - CropMargin), Math.Max(0, b.Y0 - CropMargin),
+                Math.Min(1, b.X1 + CropMargin), Math.Min(1, b.Y1 + CropMargin),
+                MaxImageDimension);
+            if (crop is not null)
+                payload = crop;
         }
 
-        var rawModelText = ExtractModelText(responseText);
-        var parsed = ParseRosterJson(rawModelText);
+        // 3) Read the grid several times in parallel and keep cells most reads agree on.
+        //    Errors left after cropping are random, so a majority vote removes most of them.
+        var mimeType = DetectMimeType(payload);
+        var base64 = Convert.ToBase64String(payload);
+        var reads = await Task.WhenAll(Enumerable.Range(0, VoteCount)
+            .Select(_ => TryTranscribeAsync(url, mimeType, base64, ct)));
 
+        var ok = reads.Where(r => r.Result is not null).Select(r => r.Result!).ToList();
+        if (ok.Count == 0)
+            throw new InvalidOperationException(reads.First(r => r.Error is not null).Error!);
+
+        var shifts = Vote(ok.Select(r => r.Shifts).ToList());
         return new GeminiRosterResult
         {
-            EmployeeNames = parsed.EmployeeNames,
-            Shifts = parsed.Shifts,
-            RawText = rawModelText
+            EmployeeNames = shifts
+                .Select(s => s.EmployeeName)
+                .GroupBy(NormalizeName, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.OrderByDescending(n => n.Length).First())
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            Shifts = shifts,
+            RawText = $"// {ok.Count}/{VoteCount} 次识别投票，{(ReferenceEquals(payload, preview) ? "整图" : "已自动裁剪表格")}\n" + ok[0].RawText
         };
     }
+
+    /// <summary>Number of parallel reads used for the majority vote.</summary>
+    private const int VoteCount = 3;
+
+    private async Task<(GeminiRosterResult? Result, string? Error)> TryTranscribeAsync(
+        string url, string mimeType, string base64, CancellationToken ct)
+    {
+        try
+        {
+            // High image resolution + thinking first; some models reject those fields → plain request.
+            var (ok, status, responseText) = await PostAsync(url, BuildRequest(mimeType, base64, enhanced: true), ct);
+            if (!ok && status == 400 && !IsApiKeyError(responseText))
+                (ok, status, responseText) = await PostAsync(url, BuildRequest(mimeType, base64, enhanced: false), ct);
+
+            if (!ok)
+                return (null, TryExtractGeminiError(responseText)
+                              ?? $"Gemini 请求失败（{status}）。请检查 API Key 与网络。");
+
+            var raw = ExtractModelText(responseText);
+            var parsed = ParseRosterJson(raw);
+            parsed.RawText = raw;
+            return (parsed, null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (null, ex.Message);
+        }
+    }
+
+    private async Task<(double X0, double Y0, double X1, double Y1)?> TryDetectTableAsync(
+        string url, byte[] image, CancellationToken ct)
+    {
+        try
+        {
+            var body = new
+            {
+                contents = new[]
+                {
+                    new
+                    {
+                        parts = new object[]
+                        {
+                            new { inline_data = new { mime_type = DetectMimeType(image), data = Convert.ToBase64String(image) } },
+                            new { text = BoxPrompt }
+                        }
+                    }
+                },
+                generationConfig = new Dictionary<string, object>
+                {
+                    ["responseMimeType"] = "application/json",
+                    ["responseSchema"] = new
+                    {
+                        type = "OBJECT",
+                        properties = new Dictionary<string, object>
+                        {
+                            ["found"] = new { type = "BOOLEAN" },
+                            ["box_2d"] = new { type = "ARRAY", items = new { type = "INTEGER" } }
+                        },
+                        required = new[] { "found", "box_2d" },
+                        propertyOrdering = new[] { "found", "box_2d" }
+                    }
+                }
+            };
+
+            var (ok, _, responseText) = await PostAsync(url, body, ct);
+            if (!ok)
+                return null;
+
+            using var doc = JsonDocument.Parse(UnwrapJson(ExtractModelText(responseText)));
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("found", out var found) || found.ValueKind != JsonValueKind.True)
+                return null;
+            if (!root.TryGetProperty("box_2d", out var arr) || arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() != 4)
+                return null;
+
+            var v = arr.EnumerateArray().Select(e => e.TryGetDouble(out var x) ? x / 1000.0 : -1).ToArray();
+            double y0 = v[0], x0 = v[1], y1 = v[2], x1 = v[3];
+            if (v.Any(x => x < 0 || x > 1) || x1 <= x0 || y1 <= y0)
+                return null;
+
+            // Too small = probably wrong; nearly the whole image = cropping gains nothing.
+            var area = (x1 - x0) * (y1 - y0);
+            if (area < 0.03 || area > 0.85)
+                return null;
+
+            return (x0, y0, x1, y1);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null; // locating is only an optimisation
+        }
+    }
+
+    /// <summary>
+    /// Per-cell majority vote: a shift is kept when more than half of the reads contain it
+    /// (same employee, day, AM/PM block) and the most common start/end among them is used.
+    /// </summary>
+    private static List<ParsedRosterEntry> Vote(List<List<ParsedRosterEntry>> reads)
+    {
+        if (reads.Count == 1)
+            return reads[0];
+
+        static string Key(ParsedRosterEntry e) =>
+            $"{NormalizeName(e.EmployeeName).ToUpperInvariant()}|{e.Date?.ToString("yyyy-MM-dd") ?? e.DayOfWeek.ToString()}|{e.Section}|{(e.Section.Length == 0 ? e.StartTime?.ToString() : string.Empty)}";
+
+        var votes = new Dictionary<string, List<ParsedRosterEntry>>();
+        foreach (var read in reads)
+        {
+            foreach (var group in read.GroupBy(Key))
+            {
+                if (!votes.TryGetValue(group.Key, out var list))
+                    votes[group.Key] = list = [];
+                list.Add(group.First()); // one vote per read
+            }
+        }
+
+        return votes.Values
+            .Where(list => list.Count * 2 > reads.Count)
+            .Select(list => list
+                .GroupBy(e => (e.StartTime, e.EndTime))
+                .OrderByDescending(g => g.Count())
+                .First()
+                .First())
+            .ToList();
+    }
+
+    /// <summary>Longest side of the image sent to Gemini (photos are ~4000-6000 px).</summary>
+    public const int MaxImageDimension = 3072;
+
+    /// <summary>Extra border around the detected table, as a fraction of the image size.</summary>
+    public const double CropMargin = 0.04;
+
+    // Step 1: find the table. A phone photo usually has lots of wall around the sheet; cropping to
+    // the table makes the digits several times larger for the model (tested: ~72/74 -> 74/74).
+    private const string BoxPrompt = """
+        This photo shows a printed staff roster (a table with dates across the top and staff names
+        down the left side), possibly with one or two weekly tables side by side.
+        Return the bounding box that tightly contains ALL roster tables, including the weekday and
+        date header rows and the staff name column. Exclude the wall, clips and notes below the table.
+        box_2d is [ymin, xmin, ymax, xmax] normalized to 0-1000. Set found=false if there is no table.
+        """;
 
     /// <summary>Kitchen roster only lists start times; these fill the end when missing.</summary>
     public static readonly TimeSpan DefaultAmEnd = new(14, 30, 0);
@@ -112,46 +276,66 @@ public class GeminiRosterVisionService
         - The table is split into an "AM" block and a "PM" block. Each block lists staff names in the
           left column (e.g. BEN, ATI, Tresna, Alisa). The same names appear in both blocks.
         - A cell holds only a START time like "10:00", "10:30", "5:00", "5:45" (no am/pm, no end time).
-        - Grey shaded cells = closed. Blank cells = not working. Do not output them.
+        - Grey shaded cells = closed. Blank cells = not working. Both are output as "".
 
         How to read reliably:
-        1. First find every date column and its date.
+        1. For each table, list its date columns left to right (usually 7).
         2. Then go block by block (AM, then PM) and name row by name row. Each name owns a band of
            roughly two thin printed lines; a time belongs to the name whose band it sits in, even if
            it is printed slightly lower than the name label.
-        3. Inside one column the names are always in the same top-to-bottom order as the left
+        3. COLUMN ASSIGNMENT IS THE HARDEST PART. The photo is usually tilted, so columns lean and
+           lower rows drift sideways. Decide the column of every time by following the vertical grid
+           lines down from the date header, and by checking which time sits directly above/below it
+           in neighbouring rows. NEVER assign columns by counting the times in a row from the left:
+           a row with gaps (e.g. "5:45 5:45 _ 5:45") must keep its blank cells in place.
+        4. Inside one column the names are always in the same top-to-bottom order as the left
            column, and some names can be skipped. Times inside a column normally do not decrease
            from top to bottom – use this to double-check which row a time is in.
-        4. Read every digit carefully: 10:00 vs 10:30 vs 10:45, 5:00 vs 5:30 vs 5:45.
+        5. Read every digit carefully: 10:00 vs 10:30 vs 10:45, 5:00 vs 5:30 vs 5:45.
 
-        Output one item per non-empty time cell:
-        - date: ISO yyyy-MM-dd from the column header (year "26" = 2026). Empty string if the
-          roster has no dates.
-        - weekday: English full weekday of that column (Monday..Sunday).
-        - section: "AM" or "PM" (the block), or "" if the roster has no such blocks.
-        - employeeName: the name exactly as printed in the left column.
-        - start: the time exactly as printed (e.g. "5:30"). Keep am/pm only if printed.
-        - end: the end time if one is printed in the cell, otherwise "".
-        - location: printed location/site if the roster has one, otherwise "".
+        Output format:
+        - tables: one entry per weekly table, left to right.
+          - dates: ISO yyyy-MM-dd for each date column, left to right (year "26" = 2026);
+            use "" for a column without a printed date.
+          - weekdays: English full weekday (Monday..Sunday) for each column, same order.
+        - rows: one entry per (table, block, staff name) – include every staff name of every block,
+          even if the whole row is empty.
+          - table: 0-based index into tables.
+          - section: "AM" or "PM" (the block), or "" if the roster has no such blocks.
+          - name: the name exactly as printed in the left column.
+          - cells: EXACTLY one string per column of that table, left to right. The time exactly as
+            printed (e.g. "5:30", keep am/pm only if printed), or "" for a blank / grey cell.
+            If a cell shows a range like "9:00-17:30", copy it as is.
         """;
 
     private static object BuildRequest(string mimeType, string base64, bool enhanced)
     {
-        var shiftSchema = new
+        // Grid output: one fixed-length cells array per name row, so the model must decide every
+        // column explicitly (a sparse list let it shift times left when a row had gaps).
+        var tableSchema = new
         {
             type = "OBJECT",
             properties = new Dictionary<string, object>
             {
-                ["date"] = new { type = "STRING" },
-                ["weekday"] = new { type = "STRING" },
-                ["section"] = new { type = "STRING" },
-                ["employeeName"] = new { type = "STRING" },
-                ["start"] = new { type = "STRING" },
-                ["end"] = new { type = "STRING" },
-                ["location"] = new { type = "STRING" },
+                ["dates"] = new { type = "ARRAY", items = new { type = "STRING" } },
+                ["weekdays"] = new { type = "ARRAY", items = new { type = "STRING" } },
             },
-            required = new[] { "date", "weekday", "section", "employeeName", "start", "end", "location" },
-            propertyOrdering = new[] { "date", "weekday", "section", "employeeName", "start", "end", "location" }
+            required = new[] { "dates", "weekdays" },
+            propertyOrdering = new[] { "dates", "weekdays" }
+        };
+
+        var rowSchema = new
+        {
+            type = "OBJECT",
+            properties = new Dictionary<string, object>
+            {
+                ["table"] = new { type = "INTEGER" },
+                ["section"] = new { type = "STRING" },
+                ["name"] = new { type = "STRING" },
+                ["cells"] = new { type = "ARRAY", items = new { type = "STRING" } },
+            },
+            required = new[] { "table", "section", "name", "cells" },
+            propertyOrdering = new[] { "table", "section", "name", "cells" }
         };
 
         var schema = new
@@ -159,17 +343,11 @@ public class GeminiRosterVisionService
             type = "OBJECT",
             properties = new Dictionary<string, object>
             {
-                ["columns"] = new
-                {
-                    type = "ARRAY",
-                    description = "Every date column found, left to right, as yyyy-MM-dd (or weekday if no date).",
-                    items = new { type = "STRING" }
-                },
-                ["employees"] = new { type = "ARRAY", items = new { type = "STRING" } },
-                ["shifts"] = new { type = "ARRAY", items = shiftSchema }
+                ["tables"] = new { type = "ARRAY", items = tableSchema },
+                ["rows"] = new { type = "ARRAY", items = rowSchema }
             },
-            required = new[] { "columns", "employees", "shifts" },
-            propertyOrdering = new[] { "columns", "employees", "shifts" }
+            required = new[] { "tables", "rows" },
+            propertyOrdering = new[] { "tables", "rows" }
         };
 
         var generationConfig = new Dictionary<string, object>
@@ -207,9 +385,19 @@ public class GeminiRosterVisionService
 
     private async Task<(bool Ok, int Status, string Body)> PostAsync(string url, object body, CancellationToken ct)
     {
-        using var response = await _httpClient.PostAsJsonAsync(url, body, ct);
-        var text = await response.Content.ReadAsStringAsync(ct);
-        return (response.IsSuccessStatusCode, (int)response.StatusCode, text);
+        // Gemini often answers 503 (overloaded) / 429 (rate limit) for a few seconds; retry those.
+        int[] delaysSeconds = [2, 5, 10];
+        for (var attempt = 0; ; attempt++)
+        {
+            using var response = await _httpClient.PostAsJsonAsync(url, body, ct);
+            var text = await response.Content.ReadAsStringAsync(ct);
+            var status = (int)response.StatusCode;
+            var retryable = status is 429 or 500 or 503;
+            if (response.IsSuccessStatusCode || !retryable || attempt >= delaysSeconds.Length)
+                return (response.IsSuccessStatusCode, status, text);
+
+            await Task.Delay(TimeSpan.FromSeconds(delaysSeconds[attempt]), ct);
+        }
     }
 
     private static bool IsApiKeyError(string responseText) =>
@@ -241,70 +429,73 @@ public class GeminiRosterVisionService
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
-        // Only people with at least one parsed shift count (skips e.g. the manager row of dots).
-        var employees = new List<string>();
-
         var shifts = new List<ParsedRosterEntry>();
-        if (root.TryGetProperty("shifts", out var shiftsEl) && shiftsEl.ValueKind == JsonValueKind.Array)
+
+        // Grid format: tables[] with column dates + rows[] with one cell per column.
+        if (root.TryGetProperty("rows", out var rowsEl) && rowsEl.ValueKind == JsonValueKind.Array)
+        {
+            var tables = new List<(List<string> Dates, List<string> Weekdays)>();
+            if (root.TryGetProperty("tables", out var tablesEl) && tablesEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var t in tablesEl.EnumerateArray())
+                    tables.Add((GetStringArray(t, "dates"), GetStringArray(t, "weekdays")));
+            }
+
+            foreach (var row in rowsEl.EnumerateArray())
+            {
+                var tableIndex = row.TryGetProperty("table", out var ti) && ti.ValueKind == JsonValueKind.Number
+                    ? ti.GetInt32()
+                    : 0;
+                if (tableIndex < 0 || tableIndex >= tables.Count)
+                    continue;
+
+                var (dates, weekdays) = tables[tableIndex];
+                var name = GetString(row, "name", "employeeName");
+                var section = GetString(row, "section");
+                var cells = GetStringArray(row, "cells");
+
+                // Cells map to columns by position; extra cells beyond the header are dropped.
+                for (var col = 0; col < cells.Count && col < Math.Max(dates.Count, weekdays.Count); col++)
+                {
+                    var cell = cells[col].Trim();
+                    if (cell.Length == 0)
+                        continue;
+
+                    // "9:00-17:30" style cells carry their own end time.
+                    var parts = Regex.Split(cell, @"\s*[-–~至]\s*");
+                    var entry = BuildEntry(
+                        name, section,
+                        col < dates.Count ? dates[col] : null,
+                        col < weekdays.Count ? weekdays[col] : null,
+                        parts[0],
+                        parts.Length > 1 ? parts[1] : null,
+                        null);
+                    if (entry is not null)
+                        shifts.Add(entry);
+                }
+            }
+        }
+
+        // Legacy flat format: shifts[] with one item per shift.
+        if (shifts.Count == 0 && root.TryGetProperty("shifts", out var shiftsEl) && shiftsEl.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in shiftsEl.EnumerateArray())
             {
-                var name = GetString(item, "employeeName", "employee", "name");
-                var location = GetString(item, "location", "store", "site");
-                var dayRaw = GetString(item, "weekday", "dayOfWeek", "day");
-                var dateRaw = GetString(item, "date");
-                var section = (GetString(item, "section") ?? string.Empty).Trim().ToUpperInvariant();
-                var startRaw = GetString(item, "start", "startTime");
-                var endRaw = GetString(item, "end", "endTime");
-
-                if (string.IsNullOrWhiteSpace(name))
-                    continue;
-
-                // The printed date is the source of truth; weekday is only a fallback.
-                DateTime? date = TryParseDate(dateRaw, out var d) ? d : null;
-                DayOfWeek day;
-                if (date.HasValue)
-                    day = date.Value.DayOfWeek;
-                else if (string.IsNullOrWhiteSpace(dayRaw) || !TryParseDay(dayRaw, out day))
-                    continue;
-
-                var startHasMarker = HasAmPmMarker(startRaw);
-                var start = ParseTime(startRaw);
-                if (start is null)
-                    continue;
-
-                // Roster prints 12-hour times without am/pm; the PM block means afternoon/evening.
-                if (section == "PM" && !startHasMarker && start.Value.Hours < 12)
-                    start = start.Value.Add(TimeSpan.FromHours(12));
-
-                var end = ParseTime(endRaw);
-                var estimated = false;
-                if (end is not null && !HasAmPmMarker(endRaw) && end.Value.Hours < 12 && end <= start)
-                    end = end.Value.Add(TimeSpan.FromHours(12)); // e.g. start 17:00, end "9:30" -> 21:30
-                if (end is null)
-                {
-                    end = start.Value.Hours >= 15 || section == "PM" ? DefaultPmEnd : DefaultAmEnd;
-                    if (end <= start)
-                        end = start.Value.Add(TimeSpan.FromHours(4));
-                    estimated = true;
-                }
-
-                shifts.Add(new ParsedRosterEntry
-                {
-                    EmployeeName = name.Trim(),
-                    Location = location?.Trim() ?? string.Empty,
-                    DayOfWeek = day,
-                    Date = date,
-                    Section = section is "AM" or "PM" ? section : string.Empty,
-                    StartTime = start,
-                    EndTime = end,
-                    EndTimeEstimated = estimated
-                });
-
-                if (!employees.Any(e => e.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase)))
-                    employees.Add(name.Trim());
+                var entry = BuildEntry(
+                    GetString(item, "employeeName", "employee", "name"),
+                    GetString(item, "section"),
+                    GetString(item, "date"),
+                    GetString(item, "weekday", "dayOfWeek", "day"),
+                    GetString(item, "start", "startTime"),
+                    GetString(item, "end", "endTime"),
+                    GetString(item, "location", "store", "site"));
+                if (entry is not null)
+                    shifts.Add(entry);
             }
         }
+
+        // Only people with at least one parsed shift count (skips e.g. the manager row of dots).
+        var employees = shifts.Select(s => s.EmployeeName).ToList();
 
         return new GeminiRosterResult
         {
@@ -315,6 +506,68 @@ public class GeminiRosterVisionService
                 .ToList(),
             Shifts = shifts
         };
+    }
+
+    private static ParsedRosterEntry? BuildEntry(
+        string? name, string? sectionRaw, string? dateRaw, string? dayRaw,
+        string? startRaw, string? endRaw, string? location)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+
+        var section = (sectionRaw ?? string.Empty).Trim().ToUpperInvariant();
+
+        // The printed date is the source of truth; weekday is only a fallback.
+        DateTime? date = TryParseDate(dateRaw, out var d) ? d : null;
+        DayOfWeek day;
+        if (date.HasValue)
+            day = date.Value.DayOfWeek;
+        else if (string.IsNullOrWhiteSpace(dayRaw) || !TryParseDay(dayRaw, out day))
+            return null;
+
+        var start = ParseTime(startRaw);
+        if (start is null)
+            return null;
+
+        // Roster prints 12-hour times without am/pm; the PM block means afternoon/evening.
+        if (section == "PM" && !HasAmPmMarker(startRaw) && start.Value.Hours < 12)
+            start = start.Value.Add(TimeSpan.FromHours(12));
+
+        var end = ParseTime(endRaw);
+        var estimated = false;
+        if (end is not null && !HasAmPmMarker(endRaw) && end.Value.Hours < 12 && end <= start)
+            end = end.Value.Add(TimeSpan.FromHours(12)); // e.g. start 17:00, end "9:30" -> 21:30
+        if (end is null)
+        {
+            end = start.Value.Hours >= 15 || section == "PM" ? DefaultPmEnd : DefaultAmEnd;
+            if (end <= start)
+                end = start.Value.Add(TimeSpan.FromHours(4));
+            estimated = true;
+        }
+
+        return new ParsedRosterEntry
+        {
+            EmployeeName = name.Trim(),
+            Location = location?.Trim() ?? string.Empty,
+            DayOfWeek = day,
+            Date = date,
+            Section = section is "AM" or "PM" ? section : string.Empty,
+            StartTime = start,
+            EndTime = end,
+            EndTimeEstimated = estimated
+        };
+    }
+
+    private static List<string> GetStringArray(JsonElement element, string name)
+    {
+        var list = new List<string>();
+        if (element.TryGetProperty(name, out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in arr.EnumerateArray())
+                list.Add(item.ValueKind == JsonValueKind.String ? item.GetString() ?? string.Empty : string.Empty);
+        }
+
+        return list;
     }
 
     private static string ExtractModelText(string responseText)
