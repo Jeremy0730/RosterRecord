@@ -55,6 +55,13 @@ public partial class EditShiftPageModel : ObservableObject, IQueryAttributable
     [ObservableProperty]
     private string _employeeName = string.Empty;
 
+    /// <summary>Times are real (from the punch card / entered by the user), not a roster estimate.</summary>
+    [ObservableProperty]
+    private bool _isVerified;
+
+    [ObservableProperty]
+    private string _verifiedLabel = string.Empty;
+
     [ObservableProperty]
     private bool _isExisting;
 
@@ -123,6 +130,7 @@ public partial class EditShiftPageModel : ObservableObject, IQueryAttributable
                 StartTime = shift.StartTime;
                 EndTime = shift.EndTime;
                 Location = shift.Location ?? string.Empty;
+                IsVerified = shift.IsVerified;
                 return;
             }
 
@@ -151,6 +159,7 @@ public partial class EditShiftPageModel : ObservableObject, IQueryAttributable
             StartTime = new TimeSpan(9, 0, 0);
             EndTime = new TimeSpan(17, 0, 0);
             Location = string.Empty;
+            IsVerified = false;
         }
         catch (Exception ex)
         {
@@ -168,6 +177,7 @@ public partial class EditShiftPageModel : ObservableObject, IQueryAttributable
         StartLabel = _loc.T("shift_start");
         EndLabel = _loc.T("shift_end");
         LocationLabel = _loc.T("shift_location");
+        VerifiedLabel = _loc.T("shift_verified");
         SaveLabel = _loc.T("save");
         CancelLabel = _loc.T("cancel");
     }
@@ -200,7 +210,8 @@ public partial class EditShiftPageModel : ObservableObject, IQueryAttributable
                 Date = Date.Date,
                 StartTime = StartTime,
                 EndTime = EndTime,
-                WeekStart = weekStart
+                WeekStart = weekStart,
+                IsVerified = IsVerified
             };
 
             await _shiftRepository.UpsertAsync(shift);

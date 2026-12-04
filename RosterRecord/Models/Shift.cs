@@ -17,7 +17,15 @@ public class Shift
     /// <summary>Imported paid hours; 0 = derive from shift duration and break rules.</summary>
     public double PaidHours { get; set; }
 
-    public double Hours => (EndTime - StartTime).TotalHours;
+    /// <summary>
+    /// True once start/end were corrected from the punch card (or confirmed by the user).
+    /// Roster times are only an estimate until then.
+    /// </summary>
+    public bool IsVerified { get; set; }
+
+    public bool IsEstimated => !IsVerified;
+
+    public double Hours => (GetClockOutDateTime() - Date.Date.Add(StartTime)).TotalHours;
 
     /// <summary>Filled by viewmodels using AppFormatService.</summary>
     public string TimeRange { get; set; } = string.Empty;

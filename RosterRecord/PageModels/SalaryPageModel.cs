@@ -119,6 +119,12 @@ public partial class SalaryPageModel : ObservableObject
     private string _rangeHoursText = string.Empty;
 
     [ObservableProperty]
+    private bool _hasRangeEstimated;
+
+    [ObservableProperty]
+    private string _estimateHint = string.Empty;
+
+    [ObservableProperty]
     private string _rangePayText = string.Empty;
 
     [ObservableProperty]
@@ -193,6 +199,7 @@ public partial class SalaryPageModel : ObservableObject
     private void ApplyLabels()
     {
         PageTitle = _loc.T("nav_stats");
+        EstimateHint = _loc.T("estimate_hint");
         EmployeePickerTitle = _loc.T("current_employee");
         SelectEmployeeLabel = _loc.T("select_employee");
         NoEmployeeText = _loc.T("no_employee");
@@ -222,6 +229,7 @@ public partial class SalaryPageModel : ObservableObject
     {
         RangeShifts = [];
         RangeShiftText = RangeHoursText = RangePayText = string.Empty;
+        HasRangeEstimated = false;
     }
 
     private void ApplyPeriodToEnd()
@@ -347,6 +355,7 @@ public partial class SalaryPageModel : ObservableObject
             var summary = await _salaryCalculator.GetRangeSummaryAsync(SelectedEmployee.Id, from, to);
             RangeShiftText = $"{_loc.T("shifts")}: {summary.ShiftCount}";
             RangeHoursText = $"{_loc.T("hours")}: {summary.TotalHours:F1}";
+            HasRangeEstimated = summary.HasEstimated;
             RangePayText = $"{_loc.T("pay")}: ¥{summary.TotalPay:F2}";
 
             var shifts = await _shiftRepository.GetByEmployeeRangeAsync(SelectedEmployee.Id, from, to);
