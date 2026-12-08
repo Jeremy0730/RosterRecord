@@ -86,7 +86,7 @@ public class AppFormatService
         shift.HoursDisplay = paid > TimeSpan.Zero
             ? (zh ? $"工时 {FormatWorkedHours(paid)}" : $"{FormatWorkedHours(paid)} hrs")
             : string.Empty;
-        shift.IsPast = shift.Date.Date < DateTime.Today;
+        shift.IsPast = shift.GetEndDateTime() <= DateTime.Now;
 
         var breakMinutes = UnpaidBreakRule.GetMatchedBreakMinutes(shift.Hours, _settings.UnpaidBreakRules);
         if (breakMinutes > 0)
