@@ -50,6 +50,10 @@ public partial class App : Application
                     settings.TelegramBots is not { Count: > 0 })
                     return;
 
+                // The NAS relay already has this reminder and sends it on time. Don't send it twice.
+                if (ReminderRelayService.HandlesTelegram(settings))
+                    return;
+
                 var title = e.Request?.Title ?? _localization.T("reminder_title");
                 var body = e.Request?.Description ?? string.Empty;
                 var telegram = _services.GetRequiredService<TelegramNotificationService>();
@@ -94,6 +98,18 @@ public partial class App : Application
             _remindersBootstrapped = true;
             window.Title = _localization.T("app_title");
             _ = BootstrapRemindersAsync();
+        };
+        // Reminder list that could not reach the NAS (phone was away from home): try again.
+        window.Resumed += async (_, _) =>
+        {
+            try
+            {
+                await _services.GetRequiredService<ShiftReminderService>().RetryRelayAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Relay retry failed: {ex}");
+            }
         };
         return window;
     }
