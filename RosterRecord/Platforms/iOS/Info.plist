@@ -32,6 +32,13 @@
 	<string>需要访问相册以选择班表截图进行识别。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>拍摄的班表照片可能会保存到相册。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>需要访问家里的 NAS，把上班提醒交给 NAS 发送 Telegram。</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>XSAppIconAssets</key>
 	<string>Assets.xcassets/appicon.appiconset</string>
 </dict>

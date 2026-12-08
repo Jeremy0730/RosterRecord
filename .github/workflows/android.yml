@@ -14,7 +14,7 @@ name: Android (apk)
 #   installing a newer build.
 #
 # Versioning / self-update:
-#   versionCode = 100 + run number, display version = 1.4.<run number>.
+#   versionCode = 100 + run number, display version = <major.minor from csproj>.<run number>.
 #   Each successful push build is published as a GitHub Release tagged
 #   "sales-v<versionCode>" with the APK attached; the app's "检查更新" reads it.
 #     UPDATE_READ_TOKEN  fine-grained PAT, this repo only, Contents: Read-only.
@@ -73,9 +73,11 @@ jobs:
         id: version
         run: |
           CODE=$((100 + GITHUB_RUN_NUMBER))
+          # major.minor from the csproj, patch = run number (e.g. 1.5.30)
+          MAJMIN=$(grep -oP '(?<=<ApplicationDisplayVersion>)\d+\.\d+' "$PROJECT")
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "display=1.4.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
-          echo "versionCode=$CODE display=1.4.$GITHUB_RUN_NUMBER"
+          echo "display=$MAJMIN.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "versionCode=$CODE display=$MAJMIN.$GITHUB_RUN_NUMBER"
 
       - name: Embed update token
         env:

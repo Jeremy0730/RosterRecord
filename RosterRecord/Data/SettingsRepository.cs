@@ -17,6 +17,8 @@ public class SettingsRepository
     private const string ReminderRulesKey = "reminder_rules_json";
     private const string TelegramReminderEnabledKey = "telegram_reminder_enabled";
     private const string TelegramBotsKey = "telegram_bots_json";
+    private const string RelayUrlKey = "reminder_relay_url";
+    private const string RelayTokenKey = "reminder_relay_token";
     private const string HolidayRegionKey = "holiday_region";
     private const string PublicHolidaysKey = "public_holidays_json";
     private const string CurrentEmployeeKey = "current_employee";
@@ -47,6 +49,8 @@ public class SettingsRepository
             ReminderEnabled = Preferences.Default.Get(ReminderEnabledKey, true),
             TelegramReminderEnabled = Preferences.Default.Get(TelegramReminderEnabledKey, false),
             TelegramBots = LoadTelegramBots(),
+            RelayUrl = NullIfBlank(Preferences.Default.Get(RelayUrlKey, string.Empty)),
+            RelayToken = NullIfBlank(Preferences.Default.Get(RelayTokenKey, string.Empty)),
             ReminderTime = reminderTime,
             ReminderRules = LoadReminderRules(reminderTime),
             HolidayRegionCode = Preferences.Default.Get(HolidayRegionKey, "AU-NT"),
@@ -105,6 +109,8 @@ public class SettingsRepository
         Preferences.Default.Remove("clock_note_clipboard_enabled");
         Preferences.Default.Set(TelegramReminderEnabledKey, settings.TelegramReminderEnabled);
         Preferences.Default.Set(TelegramBotsKey, JsonSerializer.Serialize(settings.TelegramBots ?? [], JsonOptions));
+        Preferences.Default.Set(RelayUrlKey, settings.RelayUrl?.Trim() ?? string.Empty);
+        Preferences.Default.Set(RelayTokenKey, settings.RelayToken?.Trim() ?? string.Empty);
 
         Preferences.Default.Remove("reminder_server_enabled");
         Preferences.Default.Remove("reminder_server_base_url");
@@ -129,6 +135,9 @@ public class SettingsRepository
         Preferences.Default.Set(WeekStartDayKey, (int)settings.WeekStartDay);
         return Task.CompletedTask;
     }
+
+    private static string? NullIfBlank(string value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static List<TelegramBotConfig> LoadTelegramBots()
     {

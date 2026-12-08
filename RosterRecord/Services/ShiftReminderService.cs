@@ -19,6 +19,7 @@ public class ShiftReminderService
     private readonly EmployeeRepository _employeeRepository;
     private readonly AppFormatService _formatService;
     private readonly LocalizationService _loc;
+    private readonly ReminderRelayService _relayService;
     private readonly SemaphoreSlim _rescheduleLock = new(1, 1);
 
     public ShiftReminderService(
@@ -26,8 +27,10 @@ public class ShiftReminderService
         ShiftRepository shiftRepository,
         EmployeeRepository employeeRepository,
         AppFormatService formatService,
-        LocalizationService loc)
+        LocalizationService loc,
+        ReminderRelayService relayService)
     {
+        _relayService = relayService;
         _settingsRepository = settingsRepository;
         _shiftRepository = shiftRepository;
         _employeeRepository = employeeRepository;
@@ -42,7 +45,13 @@ public class ShiftReminderService
 
         try
         {
-            return await RescheduleAllCoreAsync();
+            var settings = await _settingsRepository.GetAsync();
+            var relayReminders = new List<RelayReminder>();
+            var result = await RescheduleAllCoreAsync(settings, relayReminders);
+            // Upload in the background: the NAS may be unreachable (phone away from home);
+            // the list is kept and retried when the app comes back to the foreground.
+            _ = _relayService.SyncAsync(settings, relayReminders);
+            return result;
         }
         catch (Exception ex)
         {
@@ -55,9 +64,11 @@ public class ShiftReminderService
         }
     }
 
-    private async Task<ReminderScheduleResult> RescheduleAllCoreAsync()
+    public async Task RetryRelayAsync() =>
+        await _relayService.RetryPendingAsync(await _settingsRepository.GetAsync());
+
+    private async Task<ReminderScheduleResult> RescheduleAllCoreAsync(AppSettings settings, List<RelayReminder> relayReminders)
     {
-        var settings = await _settingsRepository.GetAsync();
         _formatService.Apply(settings);
         _loc.SetLanguage(settings.Language);
 
@@ -171,6 +182,10 @@ public class ShiftReminderService
                     };
 
                     await LocalNotificationCenter.Current.Show(request);
+                    relayReminders.Add(new RelayReminder(
+                        request.NotificationId,
+                        notifyOffset,
+                        ReminderRelayService.ComposeText(title, description)));
                     scheduledCount++;
                 }
                 catch (Exception ex)
