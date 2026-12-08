@@ -96,10 +96,11 @@ public partial class PublicHolidayItem : ObservableObject
 
 public partial class TelegramBotItem : ObservableObject
 {
+    // Kept so the stored config keeps its id across edits.
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
     [ObservableProperty]
-    private string _label = string.Empty;
+    private bool _isEnabled = true;
 
     [ObservableProperty]
     private string _botToken = string.Empty;
@@ -108,40 +109,24 @@ public partial class TelegramBotItem : ObservableObject
     private string _chatId = string.Empty;
 
     [ObservableProperty]
-    private bool _enabled = true;
-
-    public string TokenMasked
-    {
-        get
-        {
-            if (string.IsNullOrWhiteSpace(BotToken))
-                return "Token: —";
-            var t = BotToken.Trim();
-            if (t.Length <= 8)
-                return $"Token: {t}";
-            return $"Token: {t[..4]}…{t[^4..]}";
-        }
-    }
-
-    public string ChatIdDisplay =>
-        string.IsNullOrWhiteSpace(ChatId) ? "Chat ID: —" : $"Chat ID: {ChatId}";
+    private string _label = string.Empty;
 
     public TelegramBotConfig ToConfig() => new()
     {
         Id = string.IsNullOrWhiteSpace(Id) ? Guid.NewGuid().ToString("N") : Id,
-        Label = Label?.Trim() ?? string.Empty,
+        Enabled = IsEnabled,
         BotToken = BotToken?.Trim() ?? string.Empty,
         ChatId = ChatId?.Trim() ?? string.Empty,
-        Enabled = Enabled
+        Label = Label?.Trim() ?? string.Empty
     };
 
     public static TelegramBotItem FromConfig(TelegramBotConfig config) => new()
     {
         Id = string.IsNullOrWhiteSpace(config.Id) ? Guid.NewGuid().ToString("N") : config.Id,
-        Label = config.Label ?? string.Empty,
+        IsEnabled = config.Enabled,
         BotToken = config.BotToken ?? string.Empty,
         ChatId = config.ChatId ?? string.Empty,
-        Enabled = config.Enabled
+        Label = config.Label ?? string.Empty
     };
 }
 
@@ -730,23 +715,22 @@ public partial class SettingsPageModel : ObservableObject
 
         TelegramBots.Add(new TelegramBotItem
         {
-            Label = NewTelegramBotLabel.Trim(),
+            IsEnabled = true,
             BotToken = NewTelegramBotToken.Trim(),
             ChatId = NewTelegramChatId.Trim(),
-            Enabled = true
+            Label = NewTelegramBotLabel.Trim()
         });
-        NewTelegramBotLabel = string.Empty;
+
         NewTelegramBotToken = string.Empty;
         NewTelegramChatId = string.Empty;
-        await PersistReminderSettingsAsync();
+        NewTelegramBotLabel = string.Empty;
     }
 
     [RelayCommand]
-    private async Task RemoveTelegramBotAsync(TelegramBotItem? item)
+    private void RemoveTelegramBot(TelegramBotItem? item)
     {
         if (item is null) return;
         TelegramBots.Remove(item);
-        await PersistReminderSettingsAsync();
     }
 
     [RelayCommand]

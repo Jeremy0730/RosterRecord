@@ -70,7 +70,7 @@
                        VerticalOptions="Center"
                        LineBreakMode="TailTruncation" />
                 <Switch Grid.Column="1"
-                        IsToggled="{Binding TelegramReminderEnabled, Mode=TwoWay}"
+                        IsToggled="{Binding TelegramReminderEnabled}"
                         VerticalOptions="Center" />
             </Grid>
 
@@ -80,38 +80,45 @@
                 </CollectionView.EmptyView>
                 <CollectionView.ItemTemplate>
                     <DataTemplate x:DataType="pageModels:TelegramBotItem">
-                        <Border Padding="12" Margin="0,0,0,8" StrokeShape="RoundRectangle 8"
-                                BackgroundColor="{AppThemeBinding Light=#F9FAFB, Dark=#1F2937}">
+                        <Border StrokeShape="RoundRectangle 10"
+                                Padding="12"
+                                Margin="0,0,0,10"
+                                BackgroundColor="{AppThemeBinding Light=#F5F5F5, Dark=#2A2A2A}">
                             <VerticalStackLayout Spacing="8">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <Label Text="{Binding Label}" VerticalOptions="Center" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                    <Entry Text="{Binding Label}"
+                                           Placeholder="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.Loc.TelegramBotLabel}" />
                                     <Switch Grid.Column="1"
-                                            IsToggled="{Binding Enabled, Mode=TwoWay}"
+                                            IsToggled="{Binding IsEnabled}"
                                             VerticalOptions="Center" />
                                 </Grid>
-                                <Label Text="{Binding TokenMasked}" FontSize="12"
-                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
-                                <Label Text="{Binding ChatIdDisplay}" FontSize="12"
-                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+                                <Entry Text="{Binding BotToken}"
+                                       Placeholder="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.Loc.TelegramBotToken}" />
+                                <Entry Text="{Binding ChatId}"
+                                       Placeholder="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.Loc.TelegramChatId}" />
                                 <Button Text="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.Loc.TelegramRemoveBot}"
                                         Command="{Binding Source={x:Reference ReminderSettingsRoot}, Path=BindingContext.RemoveTelegramBotCommand}"
                                         CommandParameter="{Binding .}"
-                                        Padding="12,4"
-                                        HorizontalOptions="Start" />
+                                        HorizontalOptions="End"
+                                        Padding="12,4" />
                             </VerticalStackLayout>
                         </Border>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>
             </CollectionView>
 
-            <Label Text="{Binding Loc.TelegramBotLabel}" FontSize="12" />
-            <Entry Text="{Binding NewTelegramBotLabel}" Placeholder="Bot" />
-            <Label Text="{Binding Loc.TelegramBotToken}" FontSize="12" />
-            <Entry Text="{Binding NewTelegramBotToken}" IsPassword="True" Placeholder="123456:ABC..." />
-            <Label Text="{Binding Loc.TelegramChatId}" FontSize="12" />
-            <Entry Text="{Binding NewTelegramChatId}" Placeholder="Chat ID" Keyboard="Numeric" />
+            <Label Text="{Binding Loc.TelegramAddBot}" Style="{StaticResource Body1Strong}" Margin="0,4,0,0" />
+            <Entry Text="{Binding NewTelegramBotLabel}"
+                   Placeholder="{Binding Loc.TelegramBotLabel}" />
+            <Entry Text="{Binding NewTelegramBotToken}"
+                   Placeholder="{Binding Loc.TelegramBotToken}" />
+            <Entry Text="{Binding NewTelegramChatId}"
+                   Placeholder="{Binding Loc.TelegramChatId}" />
             <Button Text="{Binding Loc.TelegramAddBot}" Command="{Binding AddTelegramBotCommand}" />
-            <Button Text="{Binding Loc.TelegramTest}" Command="{Binding TestTelegramCommand}" Margin="0,4,0,0" />
+
+            <Button Text="{Binding Loc.TelegramTest}"
+                    Command="{Binding TestTelegramCommand}"
+                    Margin="0,4,0,0" />
 
             <Label Text="{Binding Loc.RelaySection}" Style="{StaticResource Title3}" Margin="0,12,0,0" />
             <Label Text="{Binding Loc.RelayHint}"
