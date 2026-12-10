@@ -74,14 +74,14 @@ public static class MauiProgram
         builder.Services.AddSingleton<MainPageModel>();
         builder.Services.AddTransient<ImportRosterPageModel>();
         builder.Services.AddTransient<ImportPunchPageModel>();
+        builder.Services.AddTransient<ImportPageModel>();
         builder.Services.AddTransient<SchedulePageModel>();
         builder.Services.AddTransient<SalaryPageModel>();
         builder.Services.AddSingleton<SettingsPageModel>();
 
         builder.Services.AddSingleton<AppShell>();
         builder.Services.AddSingleton<MainPage>();
-        builder.Services.AddTransient<ImportRosterPage>();
-        builder.Services.AddTransient<ImportPunchPage>();
+        builder.Services.AddTransient<ImportPage>();
         builder.Services.AddTransient<SchedulePage>();
         builder.Services.AddTransient<SalaryPage>();
         builder.Services.AddTransient<SettingsPage>();

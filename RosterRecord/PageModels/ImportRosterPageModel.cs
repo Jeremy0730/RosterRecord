@@ -52,12 +52,6 @@ public partial class ImportRosterPageModel : ObservableObject
     private string _pageTitle = string.Empty;
 
     [ObservableProperty]
-    private string _pickImageLabel = string.Empty;
-
-    [ObservableProperty]
-    private string _takePhotoLabel = string.Empty;
-
-    [ObservableProperty]
     private string _employeesLabel = string.Empty;
 
     [ObservableProperty]
@@ -125,8 +119,6 @@ public partial class ImportRosterPageModel : ObservableObject
     private void ApplyLabels()
     {
         PageTitle = _loc.T("import_title");
-        PickImageLabel = _loc.T("import_pick");
-        TakePhotoLabel = _loc.T("import_camera");
         EmployeesLabel = _loc.T("import_employees");
         PickEmployeeTitle = _loc.T("import_preview_employee");
         PeriodLabel = _loc.T("import_period");
@@ -137,46 +129,23 @@ public partial class ImportRosterPageModel : ObservableObject
         WeekOptions = [_loc.T("this_week"), _loc.T("next_week")];
     }
 
-    [RelayCommand]
-    private async Task PickImageAsync()
+    /// <summary>
+    /// Opens the photo library, recognizes the picked image as a roster and returns true when shifts
+    /// were found. Failure (e.g. a punch card was picked) shows a hint to use the other button.
+    /// </summary>
+    public async Task<bool> PickAndRecognizeAsync()
     {
         try
         {
-            var result = await FilePicker.Default.PickAsync(new PickOptions
-            {
-                PickerTitle = _loc.T("import_pick_title"),
-                FileTypes = FilePickerFileType.Images
-            });
+            var photo = await PhotoPicker.PickAsync(_loc.T("import_pick_title"));
+            if (photo is null) return false;
 
-            if (result is null) return;
-
-            await ProcessImageAsync(result);
+            return await ProcessImageAsync(photo);
         }
         catch (Exception ex)
         {
             _errorHandler.HandleError(ex);
-        }
-    }
-
-    [RelayCommand]
-    private async Task TakePhotoAsync()
-    {
-        try
-        {
-            if (!MediaPicker.Default.IsCaptureSupported)
-            {
-                await Shell.Current.DisplayAlertAsync(_loc.T("tip"), _loc.T("import_no_camera"), _loc.T("ok"));
-                return;
-            }
-
-            var photo = await MediaPicker.Default.CapturePhotoAsync();
-            if (photo is null) return;
-
-            await ProcessImageAsync(photo);
-        }
-        catch (Exception ex)
-        {
-            _errorHandler.HandleError(ex);
+            return false;
         }
     }
 
@@ -192,7 +161,7 @@ public partial class ImportRosterPageModel : ObservableObject
         return ms.ToArray();
     }
 
-    private async Task ProcessImageAsync(FileResult file)
+    private async Task<bool> ProcessImageAsync(FileResult file)
     {
         IsBusy = true;
         try
@@ -213,13 +182,22 @@ public partial class ImportRosterPageModel : ObservableObject
                     _loc.T("import_need_key_title"),
                     _loc.T("import_need_key"),
                     _loc.T("ok"));
-                return;
+                return false;
             }
 
             var result = await _geminiService.RecognizeAsync(
                 bytes,
                 settings.GeminiApiKey,
                 settings.GeminiModel);
+
+            if (result.Shifts.Count == 0)
+            {
+                // Nothing roster-like in the picture: most likely a punch card picked with the wrong button.
+                ClearResult();
+                OcrText = result.RawText;
+                await Shell.Current.DisplayAlertAsync(_loc.T("import_fail"), _loc.T("import_not_roster"), _loc.T("ok"));
+                return false;
+            }
 
             _allShifts = result.Shifts;
             OcrText = result.RawText;
@@ -235,20 +213,30 @@ public partial class ImportRosterPageModel : ObservableObject
                 RefreshPreview();
             else
                 ParsedEntries = [];
+            return true;
         }
         catch (Exception ex)
         {
-            _allShifts = [];
-            EmployeeNames = [];
-            HasEmployees = false;
-            ParsedEntries = [];
-            OcrText = string.Empty;
-            await Shell.Current.DisplayAlertAsync(_loc.T("import_fail"), ex.Message, _loc.T("ok"));
+            ClearResult();
+            await Shell.Current.DisplayAlertAsync(
+                _loc.T("import_fail"),
+                $"{ex.Message}\n\n{_loc.T("import_not_roster")}",
+                _loc.T("ok"));
+            return false;
         }
         finally
         {
             IsBusy = false;
         }
+    }
+
+    private void ClearResult()
+    {
+        _allShifts = [];
+        EmployeeNames = [];
+        HasEmployees = false;
+        ParsedEntries = [];
+        OcrText = string.Empty;
     }
 
     partial void OnSelectedEmployeeChanged(string? value) => RefreshPreview();

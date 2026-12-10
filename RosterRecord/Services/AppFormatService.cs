@@ -50,6 +50,13 @@ public class AppFormatService
         }
     }
 
+    /// <summary>Duration as hh:mm, e.g. 3.5 h → "03:30", 76.25 h → "76:15".</summary>
+    public static string FormatDuration(double hours)
+    {
+        var totalMinutes = (long)Math.Round(Math.Max(0, hours) * 60, MidpointRounding.AwayFromZero);
+        return $"{totalMinutes / 60:00}:{totalMinutes % 60:00}";
+    }
+
     public string FormatTimeRange(TimeSpan start, TimeSpan end) =>
         $"{FormatTime(start)} - {FormatTime(end)}";
 

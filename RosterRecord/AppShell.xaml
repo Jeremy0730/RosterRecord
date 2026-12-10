@@ -29,27 +29,13 @@
         ContentTemplate="{DataTemplate pages:MainPage}"
         Route="main" />
 
-    <!-- One flyout entry; roster and punch-card import are top tabs inside it.
-         A bare Tab directly under Shell is not listed in the flyout, so wrap it in a FlyoutItem. -->
-    <FlyoutItem
+    <!-- One page: pick a roster or a punch card, then import. -->
+    <ShellContent
         x:Name="ImportItem"
         Title="导入班表 / 打卡"
         Icon="{StaticResource IconAdd}"
-        FlyoutDisplayOptions="AsSingleItem"
-        Route="import-tab">
-    <Tab Title="导入班表 / 打卡" Route="import">
-        <ShellContent
-            x:Name="ImportRosterItem"
-            Title="班表"
-            ContentTemplate="{DataTemplate pages:ImportRosterPage}"
-            Route="import-roster" />
-        <ShellContent
-            x:Name="PunchItem"
-            Title="打卡记录"
-            ContentTemplate="{DataTemplate pages:ImportPunchPage}"
-            Route="import-punch" />
-    </Tab>
-    </FlyoutItem>
+        ContentTemplate="{DataTemplate pages:ImportPage}"
+        Route="import-tab" />
 
     <ShellContent
         x:Name="ScheduleItem"

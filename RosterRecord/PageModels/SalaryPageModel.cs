@@ -379,7 +379,7 @@ public partial class SalaryPageModel : ObservableObject
 
             var summary = await _salaryCalculator.GetRangeSummaryAsync(SelectedEmployee.Id, from, to);
             RangeShiftText = $"{_loc.T("shifts")}: {summary.ShiftCount}";
-            RangeHoursText = $"{_loc.T("hours")}: {summary.TotalHours:F1}";
+            RangeHoursText = $"{_loc.T("hours")}: {AppFormatService.FormatDuration(summary.TotalHours)}";
             HasRangeEstimated = summary.HasEstimated;
             RangePayText = $"{_loc.T("pay")}: ¥{summary.TotalPay:F2}";
 

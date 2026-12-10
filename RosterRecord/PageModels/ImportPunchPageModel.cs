@@ -38,8 +38,6 @@ public partial class ImportPunchPageModel : ObservableObject
 
     [ObservableProperty] private string _pageTitle = string.Empty;
     [ObservableProperty] private string _hintText = string.Empty;
-    [ObservableProperty] private string _pickImageLabel = string.Empty;
-    [ObservableProperty] private string _takePhotoLabel = string.Empty;
     [ObservableProperty] private string _employeeLabel = string.Empty;
     [ObservableProperty] private string _periodStartLabel = string.Empty;
     [ObservableProperty] private string _previewLabel = string.Empty;
@@ -99,8 +97,6 @@ public partial class ImportPunchPageModel : ObservableObject
     {
         PageTitle = _loc.T("punch_title");
         HintText = _loc.T("punch_hint");
-        PickImageLabel = _loc.T("import_pick");
-        TakePhotoLabel = _loc.T("import_camera");
         EmployeeLabel = _loc.T("import_pick_employee");
         PeriodStartLabel = _loc.T("punch_period_start");
         PreviewLabel = _loc.T("import_preview");
@@ -118,43 +114,23 @@ public partial class ImportPunchPageModel : ObservableObject
                                            key.Contains(e.Name, StringComparison.OrdinalIgnoreCase));
     }
 
-    [RelayCommand]
-    private async Task PickImageAsync()
+    /// <summary>
+    /// Opens the photo library, recognizes the picked image as a punch card and returns true when
+    /// punches were found. Failure (e.g. a roster was picked) shows a hint to use the other button.
+    /// </summary>
+    public async Task<bool> PickAndRecognizeAsync()
     {
         try
         {
-            var result = await FilePicker.Default.PickAsync(new PickOptions
-            {
-                PickerTitle = _loc.T("punch_pick_title"),
-                FileTypes = FilePickerFileType.Images
-            });
-            if (result is not null)
-                await ProcessImageAsync(result);
+            var photo = await PhotoPicker.PickAsync(_loc.T("punch_pick_title"));
+            if (photo is null) return false;
+
+            return await ProcessImageAsync(photo);
         }
         catch (Exception ex)
         {
             _errorHandler.HandleError(ex);
-        }
-    }
-
-    [RelayCommand]
-    private async Task TakePhotoAsync()
-    {
-        try
-        {
-            if (!MediaPicker.Default.IsCaptureSupported)
-            {
-                await Shell.Current.DisplayAlertAsync(_loc.T("tip"), _loc.T("import_no_camera"), _loc.T("ok"));
-                return;
-            }
-
-            var photo = await MediaPicker.Default.CapturePhotoAsync();
-            if (photo is not null)
-                await ProcessImageAsync(photo);
-        }
-        catch (Exception ex)
-        {
-            _errorHandler.HandleError(ex);
+            return false;
         }
     }
 
@@ -170,7 +146,7 @@ public partial class ImportPunchPageModel : ObservableObject
         return ms.ToArray();
     }
 
-    private async Task ProcessImageAsync(FileResult file)
+    private async Task<bool> ProcessImageAsync(FileResult file)
     {
         IsBusy = true;
         try
@@ -187,10 +163,18 @@ public partial class ImportPunchPageModel : ObservableObject
             if (string.IsNullOrWhiteSpace(settings.GeminiApiKey))
             {
                 await Shell.Current.DisplayAlertAsync(_loc.T("import_need_key_title"), _loc.T("import_need_key"), _loc.T("ok"));
-                return;
+                return false;
             }
 
             var card = await _geminiService.RecognizeTimecardAsync(bytes, settings.GeminiApiKey, settings.GeminiModel);
+            if (card.Punches.Count == 0)
+            {
+                // No punch rows in the picture: most likely a roster picked with the wrong button.
+                OcrText = card.RawText;
+                await Shell.Current.DisplayAlertAsync(_loc.T("import_fail"), _loc.T("import_not_punch"), _loc.T("ok"));
+                return false;
+            }
+
             _card = card;
             OcrText = card.RawText;
             HasCard = true;
@@ -207,11 +191,16 @@ public partial class ImportPunchPageModel : ObservableObject
                 card.PeriodStart is null ? _loc.T("punch_period_unread") : string.Empty);
 
             await RefreshMatchesAsync();
+            return true;
         }
         catch (Exception ex)
         {
             _suppressRefresh = false;
-            await Shell.Current.DisplayAlertAsync(_loc.T("import_fail"), ex.Message, _loc.T("ok"));
+            await Shell.Current.DisplayAlertAsync(
+                _loc.T("import_fail"),
+                $"{ex.Message}\n\n{_loc.T("import_not_punch")}",
+                _loc.T("ok"));
+            return false;
         }
         finally
         {
