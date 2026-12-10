@@ -557,7 +557,7 @@ public partial class SchedulePageModel : ObservableObject
                 BreakDisplay = shift.BreakDisplay,
                 HasBreak = shift.HasBreak,
                 WageText = $"{_loc.T("hourly_rate")}: ¥{rate:F2}",
-                HoursText = $"{_loc.T("hours")}: {paidHours:F1}",
+                HoursText = $"{_loc.T("hours")}: {AppFormatService.FormatDuration(paidHours)}",
                 PayText = $"{_loc.T("pay")}: ¥{pay:F2}",
                 IsEstimated = shift.IsEstimated
             });
@@ -565,7 +565,7 @@ public partial class SchedulePageModel : ObservableObject
 
         SelectedDayShifts = rows;
         HasSelectedDayShifts = true;
-        SelectedDayHoursText = $"{_loc.T("hours")}: {totalPaidHours:F1}";
+        SelectedDayHoursText = $"{_loc.T("hours")}: {AppFormatService.FormatDuration(totalPaidHours)}";
         HasSelectedDayEstimated = dayShifts.Any(s => s.IsEstimated);
         if (commonRate is decimal rateOnly)
         {

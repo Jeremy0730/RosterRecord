@@ -31,8 +31,6 @@ public partial class AppShell : Shell
         Title = appTitle;
         HomeItem.Title = _loc.T("nav_home");
         ImportItem.Title = _loc.T("nav_import");
-        ImportRosterItem.Title = _loc.T("nav_import_roster");
-        PunchItem.Title = _loc.T("nav_punch");
         ScheduleItem.Title = _loc.T("nav_schedule");
         SalaryItem.Title = _loc.T("nav_stats");
         SettingsItem.Title = _loc.T("nav_settings");

@@ -196,7 +196,7 @@ public partial class MainPageModel : ObservableObject
         WeekPayTitle = showingNextWeek ? _loc.T("week_pay_next") : _loc.T("week_pay");
         UpcomingShifts = _formatService.ApplyDisplay(weekShifts);
         WeekSummary = await _salaryCalculator.GetWeekSummaryAsync(CurrentEmployee.Id, weekStart);
-        HoursText = $"{_loc.T("hours")}: {WeekSummary.TotalHours:F1}";
+        HoursText = $"{_loc.T("hours")}: {AppFormatService.FormatDuration(WeekSummary.TotalHours)}";
         PayText = $"{_loc.T("est_pay")}: ¥{WeekSummary.TotalPay:F2}";
     }
 

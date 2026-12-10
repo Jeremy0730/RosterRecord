@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:pageModels="clr-namespace:RosterRecord.PageModels"
+             xmlns:models="clr-namespace:RosterRecord.Models"
+             x:Class="RosterRecord.Pages.ImportPage"
+             x:DataType="pageModels:ImportPageModel"
+             Title="{Binding PageTitle}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="{StaticResource LayoutPadding}" Spacing="16">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                <Button Text="{Binding PickRosterLabel}" Command="{Binding PickRosterCommand}" />
+                <Button Grid.Column="1" Text="{Binding PickPunchLabel}" Command="{Binding PickPunchCommand}" />
+            </Grid>
+
+            <ActivityIndicator IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" />
+
+            <!-- Roster -->
+            <ContentView IsVisible="{Binding IsRosterMode}">
+                <VerticalStackLayout Spacing="16"
+                                     BindingContext="{Binding Roster, x:DataType=pageModels:ImportPageModel}"
+                                     x:DataType="pageModels:ImportRosterPageModel">
+                    <Image Source="{Binding PreviewImage}" HeightRequest="180" Aspect="AspectFit"
+                           IsVisible="{Binding HasImage}" />
+
+                    <Label Text="{Binding EmployeesLabel}" Style="{StaticResource Title3}" IsVisible="{Binding HasEmployees}" />
+                    <Picker Title="{Binding PickEmployeeTitle}"
+                            ItemsSource="{Binding EmployeeNames}"
+                            SelectedItem="{Binding SelectedEmployee}" />
+
+                    <Label Text="{Binding PeriodLabel}" Style="{StaticResource Title3}" />
+                    <Picker Title="{Binding PeriodPickerTitle}"
+                            ItemsSource="{Binding WeekOptions}"
+                            SelectedIndex="{Binding WeekIndex}" />
+
+                    <Label Text="{Binding PreviewLabel}" Style="{StaticResource Title3}" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding ParsedEntries}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="models:ParsedRosterEntry">
+                                <Grid Padding="8" ColumnDefinitions="110,*">
+                                    <Label Text="{Binding DayDisplay}" />
+                                    <Label Grid.Column="1" Text="{Binding DisplayText}" />
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <Editor Text="{Binding OcrText}" HeightRequest="120" IsReadOnly="True"
+                            Placeholder="{Binding OcrPlaceholder}" />
+                </VerticalStackLayout>
+            </ContentView>
+
+            <!-- Punch card -->
+            <ContentView IsVisible="{Binding IsPunchMode}">
+                <VerticalStackLayout Spacing="16"
+                                     BindingContext="{Binding Punch, x:DataType=pageModels:ImportPageModel}"
+                                     x:DataType="pageModels:ImportPunchPageModel">
+                    <Label Text="{Binding HintText}" FontSize="13"
+                           TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray400}}" />
+
+                    <Image Source="{Binding PreviewImage}" HeightRequest="180" Aspect="AspectFit"
+                           IsVisible="{Binding HasImage}" />
+
+                    <Label Text="{Binding CardInfo}" IsVisible="{Binding HasCard}" />
+
+                    <Label Text="{Binding EmployeeLabel}" Style="{StaticResource Title3}" />
+                    <Picker ItemsSource="{Binding Employees}"
+                            ItemDisplayBinding="{Binding Name, x:DataType=models:Employee}"
+                            SelectedItem="{Binding SelectedEmployee}" />
+
+                    <Label Text="{Binding PeriodStartLabel}" Style="{StaticResource Title3}" />
+                    <HorizontalStackLayout Spacing="8">
+                        <DatePicker Date="{Binding PeriodStart}" />
+                        <Label Text="{Binding PeriodEndText}" VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+
+                    <Label Text="{Binding PreviewLabel}" Style="{StaticResource Title3}" IsVisible="{Binding HasCard}" />
+                    <Label Text="{Binding SummaryText}" IsVisible="{Binding HasCard}" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Matches}" Spacing="4">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="models:PunchMatch">
+                                <Grid Padding="8,4" ColumnDefinitions="100,*">
+                                    <Label Text="{Binding DayDisplay}" />
+                                    <Label Grid.Column="1" Text="{Binding Description}" TextColor="{Binding TextColor}" />
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <Editor Text="{Binding OcrText}" HeightRequest="120" IsReadOnly="True"
+                            Placeholder="{Binding OcrPlaceholder}" IsVisible="{Binding HasCard}" />
+                </VerticalStackLayout>
+            </ContentView>
+
+            <Button Text="{Binding ImportLabel}" Command="{Binding ImportCommand}" HeightRequest="48"
+                    IsEnabled="{Binding IsBusy, Converter={StaticResource InvertedBoolConverter}}" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

@@ -2,11 +2,11 @@ using RosterRecord.PageModels;
 
 namespace RosterRecord.Pages;
 
-public partial class ImportPunchPage : ContentPage
+public partial class ImportPage : ContentPage
 {
-    private readonly ImportPunchPageModel _model;
+    private readonly ImportPageModel _model;
 
-    public ImportPunchPage(ImportPunchPageModel model)
+    public ImportPage(ImportPageModel model)
     {
         InitializeComponent();
         _model = model;
