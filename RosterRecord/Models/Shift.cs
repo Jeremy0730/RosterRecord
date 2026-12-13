@@ -56,7 +56,7 @@ public class Shift
     /// <summary>Weekday only, e.g. 周三 / Wed.</summary>
     public string WeekdayLabel { get; set; } = string.Empty;
 
-    /// <summary>True once the shift has ended (clock-out time passed), for list styling.</summary>
+    /// <summary>True from 30 min after clock-out (see <see cref="GetPastAt"/>), for list styling.</summary>
     public bool IsPast { get; set; }
 
     public Color CardBackgroundColor { get; set; } = Colors.Transparent;
@@ -87,4 +87,7 @@ public class Shift
     /// <summary>Clock-out instant, or start + default duration when no end time is set.</summary>
     public DateTime GetEndDateTime() =>
         GetClockOutDateTime() ?? Date.Date.Add(StartTime).Add(ShiftDefaults.Duration);
+
+    /// <summary>When the shift starts counting as over: clock-out + <see cref="ShiftDefaults.PastGrace"/>.</summary>
+    public DateTime GetPastAt() => GetEndDateTime().Add(ShiftDefaults.PastGrace);
 }

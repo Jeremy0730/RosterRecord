@@ -32,13 +32,6 @@ public static class HomeWeekResolver
     public static bool IsPastLastClockOut(IReadOnlyList<Shift> weekShifts, DateTime now) =>
         !HasRemainingShifts(weekShifts, now);
 
-    public static bool IsFinished(Shift shift, DateTime now)
-    {
-        var clockOut = shift.GetClockOutDateTime();
-        if (clockOut.HasValue)
-            return now > clockOut.Value;
-
-        var start = shift.Date.Date.Add(shift.StartTime);
-        return now > start.Add(ShiftDefaults.Duration);
-    }
+    /// <summary>Finished from 30 min after clock-out, same moment the card turns grey.</summary>
+    public static bool IsFinished(Shift shift, DateTime now) => now >= shift.GetPastAt();
 }
