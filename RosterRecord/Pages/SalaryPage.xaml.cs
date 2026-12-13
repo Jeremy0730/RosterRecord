@@ -12,11 +12,11 @@ public partial class SalaryPage : ContentPage
         InitializeComponent();
         _model = model;
         BindingContext = model;
-        // Reload on resume, at midnight, and when the next listed shift ends (it then turns "past").
+        // Reload on resume, at midnight, and 30 min after the next listed shift ends (it then turns "past").
         // The chosen date range is kept.
         _liveRefresh = new LiveRefresh(this, _model.OnAppearingAsync, () => _model.RangeShifts
             .Where(s => !s.IsPast)
-            .Select(s => (DateTime?)s.GetEndDateTime())
+            .Select(s => (DateTime?)s.GetPastAt())
             .Min());
     }
 
