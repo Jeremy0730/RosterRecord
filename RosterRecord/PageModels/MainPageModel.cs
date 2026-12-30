@@ -8,6 +8,9 @@ namespace RosterRecord.PageModels;
 
 public partial class MainPageModel : ObservableObject
 {
+    public List<CategoryChartData> TodoCategoryData { get; } = [];
+    public List<Brush> TodoCategoryColors { get; } = [];
+
     private readonly EmployeeRepository _employeeRepository;
     private readonly ShiftRepository _shiftRepository;
     private readonly SettingsRepository _settingsRepository;
