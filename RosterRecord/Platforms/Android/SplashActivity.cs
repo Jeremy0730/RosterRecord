@@ -34,7 +34,14 @@ public class SplashActivity : Activity
             var intent = new Intent(this, typeof(MainActivity));
             intent.AddFlags(ActivityFlags.NoAnimation);
             StartActivity(intent);
-            OverridePendingTransition(0, 0);
+            if (OperatingSystem.IsAndroidVersionAtLeast(34))
+                OverrideActivityTransition(OverrideTransition.Open, 0, 0);
+            else
+            {
+#pragma warning disable CA1422
+                OverridePendingTransition(0, 0);
+#pragma warning restore CA1422
+            }
             Finish();
         });
     }

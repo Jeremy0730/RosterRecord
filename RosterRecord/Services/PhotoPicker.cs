@@ -6,6 +6,9 @@ namespace RosterRecord.Services;
 /// </summary>
 public static class PhotoPicker
 {
-    public static Task<FileResult?> PickAsync(string title) =>
-        MediaPicker.Default.PickPhotoAsync(new MediaPickerOptions { Title = title });
+    public static async Task<FileResult?> PickAsync(string title)
+    {
+        var results = await MediaPicker.Default.PickPhotosAsync(new MediaPickerOptions { Title = title });
+        return results?.FirstOrDefault();
+    }
 }

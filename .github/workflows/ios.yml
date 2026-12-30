@@ -21,9 +21,9 @@ jobs:
       DOTNET_NOLOGO: 1
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         id: dotnet
         with:
           dotnet-version: 10.0.x
@@ -127,7 +127,7 @@ jobs:
           (cd out && zip -qry RosterRecord-unsigned.ipa Payload)
           ls -lh out/*.ipa
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: RosterRecord-unsigned-ipa
           path: out/RosterRecord-unsigned.ipa
